@@ -1,0 +1,95 @@
+import os, re, tempfile
+os.environ["DATA_DIR"] = tempfile.mkdtemp()
+os.environ["DDNS_NO_LOOP"] = "1"
+os.environ["DDNS_FORCE_IPV4"] = "203.0.113.7"
+os.environ["DDNS_FORCE_IPV6"] = "2001:db8::7"
+
+import httpx, respx
+from fastapi.testclient import TestClient
+from app import db, sync
+from app.main import app
+
+CF = "https://api.cloudflare.com/client/v4"
+ZONE = {"id": "z1", "name": "example.com", "status": "active"}
+
+
+def ok(result, info=None):
+    b = {"success": True, "errors": [], "result": result}
+    if info: b["result_info"] = info
+    return httpx.Response(200, json=b)
+
+
+def csrf(c, path="/"):
+    return re.search(r'name="csrf_token" value="([^"]+)"', c.get(path).text).group(1)
+
+
+def login(c):
+    t = csrf(c, "/login")
+    r = c.post("/login", data={"username": "admin", "password": "secret123", "password2": "secret123", "code": "bad",
+                               "csrf_token": t}, follow_redirects=False)
+    assert r.status_code == 303 and c.get("/", follow_redirects=False).status_code == 303
+    from app.main import setup_code
+    r = c.post("/login", data={"code": setup_code(), "username": "admin", "password": "secret123", "password2": "secret123", "csrf_token": t},
+               follow_redirects=False)
+    assert r.status_code == 303
+
+
+def test_fqdn():
+    assert sync.fqdn("@", "a.com") == "a.com"
+    assert sync.fqdn("vpn", "a.com") == "vpn.a.com"
+    assert sync.fqdn("vpn.a.com.", "a.com") == "vpn.a.com"
+
+
+@respx.mock
+def test_full_flow():
+    c = TestClient(app)
+    assert c.get("/", follow_redirects=False).status_code == 303
+    login(c)
+    # bad csrf rejected
+    assert c.post("/sync", data={"csrf_token": "x"}).status_code == 400
+
+    respx.get(f"{CF}/user/tokens/verify").mock(return_value=ok({"status": "active"}))
+    respx.get(f"{CF}/zones").mock(return_value=ok([ZONE], {"total_pages": 1}))
+    t = csrf(c, "/accounts")
+    r = c.post("/accounts", data={"name": "test", "token": "tok", "csrf_token": t}, follow_redirects=True)
+    assert "1 زون" in r.text
+
+    # A record exists with old IP, AAAA missing -> update + create
+    respx.get(f"{CF}/zones/z1/dns_records", params={"type": "A"}).mock(
+        return_value=ok([{"id": "r1", "content": "198.51.100.1", "proxied": False, "ttl": 1}]))
+    respx.get(f"{CF}/zones/z1/dns_records", params={"type": "AAAA"}).mock(return_value=ok([]))
+    patch = respx.patch(f"{CF}/zones/z1/dns_records/r1").mock(return_value=ok({"id": "r1"}))
+    post = respx.post(f"{CF}/zones/z1/dns_records").mock(return_value=ok({"id": "r2"}))
+    t = csrf(c, "/records")
+    r = c.post("/records", data={"account_id": "1", "zone": "z1|example.com", "name": "home", "type_a": "1",
+                                 "type_aaaa": "1", "ttl": "1", "create_missing": "1", "csrf_token": t},
+               follow_redirects=True)
+    assert "home.example.com" in r.text
+    assert patch.call_count == 1 and b"203.0.113.7" in patch.calls[0].request.content
+    assert post.call_count == 1 and b"2001:db8::7" in post.calls[0].request.content
+    with db.conn() as cx:
+        rows = cx.execute("SELECT type, status, last_ip, cf_record_id FROM records ORDER BY type").fetchall()
+    assert [tuple(x) for x in rows] == [("A", "ok", "203.0.113.7", "r1"), ("AAAA", "ok", "2001:db8::7", "r2")]
+
+    # next normal cycle: nothing changed, no Cloudflare calls
+    before = len(respx.calls)
+    res = sync.run_once()
+    assert res["changes"] == [] and len(respx.calls) == before
+
+    # IP changes -> record re-read by id and patched
+    os.environ["DDNS_FORCE_IPV4"] = "203.0.113.99"
+    respx.get(f"{CF}/zones/z1/dns_records/r1").mock(
+        return_value=ok({"id": "r1", "content": "203.0.113.7", "proxied": False, "ttl": 1}))
+    res = sync.run_once()
+    assert res["changes"] == ["home.example.com (A): 203.0.113.7 → 203.0.113.99"]
+    assert b"203.0.113.99" in patch.calls[-1].request.content
+
+    # Cloudflare error -> record marked error, history has it
+    respx.get(f"{CF}/zones/z1/dns_records/r1").mock(
+        return_value=httpx.Response(403, json={"success": False, "errors": [{"code": 10000, "message": "Authentication error"}]}))
+    os.environ["DDNS_FORCE_IPV4"] = "203.0.113.100"
+    res = sync.run_once()
+    assert res["errors"] and "Authentication error" in res["errors"][0]
+    assert "Authentication error" in c.get("/history").text
+    for p in ("/", "/records", "/accounts", "/settings", "/history?kind=error"):
+        assert c.get(p).status_code == 200, p

@@ -1,0 +1,103 @@
+/* Mahan-Orbit: the dark "space" skin of the Mahan theme (first made for MahanCRM, 2026-11).
+   Load it AFTER tokens.css / tailwind.css / the panel's own colour block. It only changes the dark theme
+   (<html data-theme="dark">); the light theme stays as it is. Hooks a panel adds to its own markup:
+     .orbit-nav     the side menu, in both themes (space background, glowing active item = [aria-current="page"] or .active)
+     .orbit-header  the sticky top bar (glass)
+     .login-bg      sign-in backdrop (space in both themes; add orbit-planet.js for the turning planet) */
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #070b1a;
+  --surface: #0e1433;
+  --surface-2: #141c42;
+  --surface-3: #1e2856;
+  --line: #1f2853;
+  --ink: #e6e9ff;
+  --ink-2: #b4bae0;
+  --ink-3: #8890b8;
+  --accent: #6b76ff;
+  --accent-ink: #ffffff;
+  --accent-soft: #1c2257;
+  --card-border: rgb(124 134 255 / .16);
+  --shadow-card: inset 0 1px 0 rgb(255 255 255 / .03), 0 12px 32px rgb(0 0 0 / .32);
+  --nav-bg: #080c21;
+  --nav-ink: #aab1dc;
+  --nav-label: #6971a3;
+  --nav-hover: rgb(124 134 255 / .09);
+  --nav-active: rgb(107 118 255 / .2);
+  --nav-line: rgb(124 134 255 / .12);
+  --tint-pink: #f472b6;
+  --tint-pink-soft: #3a1a3a;
+  --tint-orange: #fb923c;
+  --tint-orange-soft: #3a2416;
+  --tint-purple: #a78bfa;
+  --tint-purple-soft: #2a2152;
+  --tint-sky: #22d3ee;
+  --tint-sky-soft: #0f2f3d;
+  --st-idle: #34d399;
+  --st-idle-soft: #0f3329;
+  --st-ring: #fbbf24;
+  --st-ring-soft: #3a2c0e;
+  --st-talk: #f87171;
+  --st-talk-soft: #3d1a22;
+  --st-hold: #a78bfa;
+  --st-hold-soft: #2a2152;
+  --st-off: #7b82a8;
+  --st-off-soft: #1a2042;
+  --series-1: #7c86ff;
+  --series-2: #22d3ee;
+  --series-3: #34d399;
+  --grid: #1a2147;
+  /* deep space behind every page: indigo glow top corner, cyan glow bottom corner */
+  background: radial-gradient(1100px 620px at 88% -8%, rgb(92 103 247 / .2), transparent 62%),
+    radial-gradient(900px 560px at -8% 108%, rgb(34 211 238 / .08), transparent 60%), var(--bg);
+  background-attachment: fixed;
+}
+:root[data-theme="dark"] body { background: transparent; }
+/* faint stars, fixed while the page scrolls */
+:root[data-theme="dark"] body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .5;
+  background-image:
+    radial-gradient(1px 1px at 12% 18%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 68% 42%, #c7d2fe 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 33% 77%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 86% 88%, #a5f3fc 50%, transparent 51%),
+    radial-gradient(1px 1px at 52% 8%, #fff 50%, transparent 51%), radial-gradient(1.5px 1.5px at 92% 24%, #ddd6fe 50%, transparent 51%);
+  background-size: 340px 340px, 260px 260px, 420px 420px, 300px 300px, 380px 380px, 460px 460px;
+}
+:root[data-theme="dark"] ::-webkit-scrollbar-thumb { background: #232d63; border-color: var(--bg); }
+
+@layer components {
+  [data-theme="dark"] .card { background: linear-gradient(180deg, rgb(20 28 66 / .84), rgb(12 18 46 / .84)); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+  [data-theme="dark"] .btn { background: rgb(20 28 66 / .65); border-color: var(--line); }
+  [data-theme="dark"] .btn:hover { background: rgb(30 40 86 / .85); border-color: #2b356a; }
+  [data-theme="dark"] .btn-primary { background: linear-gradient(135deg, #5c67f7, #8b5cf6 55%, #0891b2); border-color: transparent; color: #fff;
+    box-shadow: 0 6px 18px rgb(92 103 247 / .32), inset 0 1px 0 rgb(255 255 255 / .18); }
+  [data-theme="dark"] .btn-primary:hover { background: linear-gradient(135deg, #5c67f7, #8b5cf6 55%, #0891b2); filter: brightness(1.12); }
+  [data-theme="dark"] .input { background: rgb(7 11 26 / .6); }
+  [data-theme="dark"] .input:focus { border-color: #7c86ff; box-shadow: 0 0 0 3px rgb(92 103 247 / .25); }
+  [data-theme="dark"] .icon-btn-outline { background: rgb(20 28 66 / .6); }
+  [data-theme="dark"] .seg > button { background: rgb(20 28 66 / .55); }
+  [data-theme="dark"] .seg > button[aria-pressed="true"] { background: linear-gradient(135deg, rgb(92 103 247 / .45), rgb(34 211 238 / .2)); color: #fff; border-color: rgb(124 134 255 / .35); }
+  [data-theme="dark"] .stat-icon { box-shadow: 0 0 0 4px color-mix(in srgb, var(--tone) 10%, transparent), 0 0 22px color-mix(in srgb, var(--tone) 30%, transparent); }
+  [data-theme="dark"] table.grid-table tr:hover td { background: rgb(92 103 247 / .07); }
+}
+
+/* side menu: space in both themes (the light theme's menu is dark navy anyway) */
+.orbit-nav {
+  background: radial-gradient(280px 220px at 50% 0%, rgb(92 103 247 / .24), transparent 70%),
+    radial-gradient(1px 1px at 20% 30%, rgb(255 255 255 / .5) 50%, transparent 51%) 0 0 / 180px 180px,
+    radial-gradient(1px 1px at 70% 65%, rgb(199 210 254 / .4) 50%, transparent 51%) 0 0 / 230px 230px,
+    linear-gradient(180deg, #0a1030, #060a1c);
+  border-inline-end: 1px solid rgb(124 134 255 / .14);
+}
+.orbit-nav :is([aria-current="page"], .active) {
+  background: linear-gradient(90deg, rgb(92 103 247 / .6), rgb(34 211 238 / .18)); color: #fff;
+  box-shadow: 0 4px 16px rgb(92 103 247 / .28), inset 0 0 0 1px rgb(124 134 255 / .35);
+}
+.orbit-nav :is([aria-current="page"], .active):dir(rtl) { background: linear-gradient(270deg, rgb(92 103 247 / .6), rgb(34 211 238 / .18)); }
+/* top bar */
+[data-theme="dark"] .orbit-header { background: rgb(9 13 34 / .72); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-color: rgb(124 134 255 / .14); }
+
+/* sign-in backdrop: deep space in both themes */
+.login-bg { background: radial-gradient(900px 600px at 80% 10%, rgb(92 103 247 / .28), transparent 60%),
+  radial-gradient(700px 500px at 10% 100%, rgb(34 211 238 / .12), transparent 60%), linear-gradient(160deg, #050816 0%, #0a1030 55%, #111a4a 100%); }
+.orbit-planet { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }

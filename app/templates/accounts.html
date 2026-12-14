@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="crumbs"><span>مدیریت</span><span>›</span><span>توکن‌های کلودفلر</span></div>
+<div class="page-head"><h1 class="page-title">توکن‌های کلودفلر</h1></div>
+
+<div class="card">
+  <div class="card-head"><h2 class="card-title">افزودن توکن API</h2></div>
+  <form class="card-body" method="post" action="/accounts">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="form-grid">
+      <div><label class="label" for="n">نام (برای خودتان)</label><input class="input" id="n" name="name" placeholder="مثلاً Mahanet" required></div>
+      <div style="grid-column: span 2"><label class="label" for="t">API Token</label><input class="input ltr" id="t" name="token" type="password" autocomplete="off" required></div>
+    </div>
+    <p class="hint">در داشبورد کلودفلر: My Profile › API Tokens › Create Token › قالب «Edit zone DNS». دسترسی‌ها: <span class="ltr">Zone · DNS · Edit</span> و <span class="ltr">Zone · Zone · Read</span>؛ زون‌ها را محدود به دامنه‌های لازم کنید. توکن رمزنگاری‌شده ذخیره می‌شود و دیگر نمایش داده نمی‌شود.</p>
+    <div style="margin-top:.9rem"><button class="btn btn-primary" data-busy="در حال بررسی توکن…">بررسی و ذخیره</button></div>
+  </form>
+</div>
+
+<div class="card" style="margin-top:1rem;overflow-x:auto">
+  <div class="card-head"><h2 class="card-title">توکن‌های ذخیره‌شده</h2></div>
+  {% if rows %}
+  <table class="grid-table"><thead><tr><th>نام</th><th>وضعیت</th><th>آخرین بررسی</th><th>رکوردها</th><th></th></tr></thead><tbody>
+  {% for a in rows %}
+    <tr><td>{{ a.name }}</td>
+    <td>{% if a.status == 'active' %}<span class="chip" style="background:var(--st-idle-soft);color:var(--st-idle)">فعال</span>{% else %}<span class="err-text">{{ a.status or '—' }}</span>{% endif %}</td>
+    <td class="muted num">{{ a.checked_at|t }}</td><td class="num">{{ a.n }}</td>
+    <td><div class="row-actions">
+      <form method="post" action="/accounts/{{ a.id }}/test"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm" data-busy="…">آزمایش</button></form>
+      <form method="post" action="/accounts/{{ a.id }}/delete" data-confirm="توکن «{{ a.name }}» و {{ a.n }} رکورد وابسته از پنل حذف شود؟ (در کلودفلر چیزی پاک نمی‌شود)"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm btn-danger">حذف</button></form>
+    </div></td></tr>
+  {% endfor %}</tbody></table>
+  {% else %}<div class="empty">هنوز توکنی اضافه نشده</div>{% endif %}
+</div>
+{% endblock %}

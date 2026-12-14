@@ -1,0 +1,78 @@
+"""Minimal Cloudflare API v4 client for DNS records."""
+from __future__ import annotations
+
+import httpx
+
+API = "https://api.cloudflare.com/client/v4"
+
+
+class CloudflareError(Exception):
+    pass
+
+
+def _client(token: str) -> httpx.Client:
+    return httpx.Client(base_url=API, timeout=20, headers={"Authorization": f"Bearer {token}"})
+
+
+def _check(r: httpx.Response) -> dict:
+    try:
+        body = r.json()
+    except ValueError:
+        raise CloudflareError(f"HTTP {r.status_code}")
+    if not body.get("success"):
+        errs = body.get("errors") or []
+        msg = "; ".join(f"{e.get('code')}: {e.get('message')}" for e in errs) or f"HTTP {r.status_code}"
+        raise CloudflareError(msg)
+    return body
+
+
+def verify_token(token: str) -> str:
+    """Returns a short status line. Account-owned tokens fail /user/tokens/verify, so fall back to listing zones."""
+    with _client(token) as c:
+        r = c.get("/user/tokens/verify")
+        try:
+            body = _check(r)
+            return body["result"].get("status", "active")
+        except CloudflareError:
+            _check(c.get("/zones", params={"per_page": 1}))
+            return "active"
+
+
+def list_zones(token: str) -> list[dict]:
+    zones, page = [], 1
+    with _client(token) as c:
+        while True:
+            body = _check(c.get("/zones", params={"per_page": 50, "page": page}))
+            zones += [{"id": z["id"], "name": z["name"], "status": z.get("status")} for z in body["result"]]
+            info = body.get("result_info") or {}
+            if page >= (info.get("total_pages") or 1):
+                return zones
+            page += 1
+
+
+def find_record(token: str, zone_id: str, fqdn: str, rtype: str) -> dict | None:
+    with _client(token) as c:
+        body = _check(c.get(f"/zones/{zone_id}/dns_records", params={"name": fqdn, "type": rtype}))
+        res = body["result"]
+        return res[0] if res else None
+
+
+def get_record(token: str, zone_id: str, record_id: str) -> dict | None:
+    with _client(token) as c:
+        r = c.get(f"/zones/{zone_id}/dns_records/{record_id}")
+        if r.status_code == 404:
+            return None
+        return _check(r)["result"]
+
+
+def create_record(token: str, zone_id: str, fqdn: str, rtype: str, ip: str, proxied: bool, ttl: int) -> dict:
+    data = {"type": rtype, "name": fqdn, "content": ip, "proxied": proxied, "ttl": ttl,
+            "comment": "Mahan DDNS"}
+    with _client(token) as c:
+        return _check(c.post(f"/zones/{zone_id}/dns_records", json=data))["result"]
+
+
+def update_record(token: str, zone_id: str, record_id: str, ip: str, proxied: bool, ttl: int) -> dict:
+    data = {"content": ip, "proxied": proxied, "ttl": ttl}
+    with _client(token) as c:
+        return _check(c.patch(f"/zones/{zone_id}/dns_records/{record_id}", json=data))["result"]

@@ -1,0 +1,438 @@
+"""Mahan DDNS web panel."""
+from __future__ import annotations
+
+import logging
+import os
+import secrets
+import threading
+from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from starlette.middleware.sessions import SessionMiddleware
+
+from . import cloudflare as cf
+from . import db, sync
+
+VERSION = "1.0.0"
+BASE = Path(__file__).parent
+TZ = ZoneInfo(os.environ.get("TZ", "Asia/Dubai"))
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+
+db.init()
+_stop = threading.Event()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if os.environ.get("DDNS_NO_LOOP") != "1":
+        threading.Thread(target=sync.loop, args=(_stop,), daemon=True, name="ddns-loop").start()
+    yield
+    _stop.set()
+    sync.wake()
+
+
+app = FastAPI(title="Mahan DDNS", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(SessionMiddleware, secret_key=db.session_secret(), session_cookie="mahan_ddns",
+                   same_site="strict", https_only=os.environ.get("COOKIE_SECURE") == "1", max_age=12 * 3600)
+app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
+tpl = Jinja2Templates(directory=BASE / "templates")
+
+
+def fmt_time(ts: str | None) -> str:
+    if not ts:
+        return "—"
+    try:
+        return datetime.fromisoformat(ts).astimezone(TZ).strftime("%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return ts
+
+
+tpl.env.filters["t"] = fmt_time
+tpl.env.globals["version"] = VERSION
+tpl.env.globals["fqdn"] = sync.fqdn
+
+STATUS = {"ok": ("به‌روز", "idle"), "error": ("خطا", "talk"), "pending": ("در انتظار", "ring"),
+          "no_ip": ("IP ندارد", "off"), "off": ("خاموش", "off")}
+tpl.env.globals["STATUS"] = STATUS
+
+
+# ---- auth helpers --------------------------------------------------------
+
+class NeedLogin(Exception):
+    pass
+
+
+@app.exception_handler(NeedLogin)
+async def _need_login(request: Request, exc: NeedLogin):
+    return RedirectResponse("/login", status_code=303)
+
+
+def has_users() -> bool:
+    with db.conn() as c:
+        return c.execute("SELECT 1 FROM users LIMIT 1").fetchone() is not None
+
+
+def setup_code() -> str:
+    """One-time code needed to create the first admin; printed to the container log and kept in DATA_DIR."""
+    p = db.DATA_DIR / "setup-code.txt"
+    if not p.exists():
+        p.write_text(secrets.token_hex(4))
+        p.chmod(0o600)
+    return p.read_text().strip()
+
+
+if not has_users():
+    logging.getLogger("ddns").warning("No admin yet. First-run setup code: %s", setup_code())
+
+
+def user(request: Request) -> str:
+    u = request.session.get("user")
+    if not u:
+        raise NeedLogin()
+    return u
+
+
+def csrf(request: Request) -> str:
+    tok = request.session.get("csrf")
+    if not tok:
+        tok = request.session["csrf"] = secrets.token_urlsafe(24)
+    return tok
+
+
+def check_csrf(request: Request, token: str) -> None:
+    if not token or not secrets.compare_digest(token, request.session.get("csrf", "")):
+        raise HTTPException(400, "CSRF token mismatch — صفحه را تازه کنید")
+
+
+def page(request: Request, name: str, **ctx) -> HTMLResponse:
+    ctx.update(request=request, csrf=csrf(request), user=request.session.get("user"),
+               flash=request.session.pop("flash", None), active=ctx.get("active", ""))
+    return tpl.TemplateResponse(request, name, ctx)
+
+
+def flash(request: Request, msg: str, kind: str = "ok") -> None:
+    request.session["flash"] = {"msg": msg, "kind": kind}
+
+
+def back(url: str) -> RedirectResponse:
+    return RedirectResponse(url, status_code=303)
+
+
+# ---- login ---------------------------------------------------------------
+
+_fails: dict[str, list[float]] = {}
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_page(request: Request):
+    return page(request, "login.html", setup=not has_users())
+
+
+@app.post("/login")
+def login(request: Request, username: str = Form(...), password: str = Form(...), password2: str = Form(""),
+          code: str = Form(""), csrf_token: str = Form("")):
+    check_csrf(request, csrf_token)
+    import time
+    ip = request.client.host if request.client else "?"
+    recent = [t for t in _fails.get(ip, []) if time.time() - t < 600]
+    if len(recent) >= 8:
+        flash(request, "تلاش زیاد؛ ۱۰ دقیقه بعد دوباره امتحان کنید", "err")
+        return back("/login")
+    username = username.strip()
+    if not has_users():
+        if not secrets.compare_digest(code.strip(), setup_code()):
+            _fails[ip] = recent + [time.time()]
+            flash(request, "کد راه‌اندازی اشتباه است (در لاگ کانتینر هست)", "err")
+            return back("/login")
+        if len(password) < 8 or password != password2 or not username:
+            flash(request, "رمز باید حداقل ۸ حرف و هر دو بار یکسان باشد", "err")
+            return back("/login")
+        with db.conn() as c:
+            c.execute("INSERT INTO users(username, password, created_at) VALUES (?,?,?)",
+                      (username, db.hash_password(password), db.now()))
+        db.add_event("login", None, None, None, f"کاربر مدیر {username} ساخته شد")
+        (db.DATA_DIR / "setup-code.txt").unlink(missing_ok=True)
+    else:
+        with db.conn() as c:
+            row = c.execute("SELECT password FROM users WHERE username=?", (username,)).fetchone()
+        if not row or not db.check_password(password, row["password"]):
+            _fails[ip] = recent + [time.time()]
+            flash(request, "نام کاربری یا رمز اشتباه است", "err")
+            return back("/login")
+    _fails.pop(ip, None)
+    request.session.clear()
+    request.session["user"] = username
+    return back("/")
+
+
+@app.post("/logout")
+def logout(request: Request, csrf_token: str = Form("")):
+    check_csrf(request, csrf_token)
+    request.session.clear()
+    return back("/login")
+
+
+# ---- dashboard -----------------------------------------------------------
+
+def load_records():
+    with db.conn() as c:
+        return c.execute("""SELECT r.*, a.name AS account_name FROM records r JOIN accounts a ON a.id=r.account_id
+                            ORDER BY r.zone_name, r.name, r.type""").fetchall()
+
+
+@app.get("/", response_class=HTMLResponse)
+def dashboard(request: Request):
+    user(request)
+    s = db.get_settings()
+    recs = load_records()
+    with db.conn() as c:
+        events = c.execute("SELECT * FROM events WHERE kind IN ('ip_change','updated','created','error') "
+                           "ORDER BY id DESC LIMIT 8").fetchall()
+        n_accounts = c.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
+    counts = {"ok": 0, "error": 0, "other": 0}
+    for r in recs:
+        st = r["status"] if r["enabled"] else "off"
+        counts["ok" if st == "ok" else "error" if st == "error" else "other"] += 1
+    return page(request, "dashboard.html", active="dash", s=s, recs=recs, events=events, counts=counts,
+                n_accounts=n_accounts)
+
+
+@app.post("/sync")
+def sync_now(request: Request, csrf_token: str = Form(""), record_id: int | None = Form(None),
+             next: str = Form("/")):
+    user(request)
+    check_csrf(request, csrf_token)
+    res = sync.run_once(only_record=record_id, force=True)
+    parts = [f"IPv4: {res['ipv4'] or '—'}", f"IPv6: {res['ipv6'] or '—'}", f"{res['checked']} رکورد بررسی شد"]
+    if res["changes"]:
+        parts.append(f"{len(res['changes'])} تغییر")
+    with db.conn() as c:
+        bad = c.execute("SELECT COUNT(*) FROM records WHERE enabled=1 AND status='error'").fetchone()[0]
+    flash(request, " · ".join(parts) + (f" · {bad} خطا" if bad else ""), "err" if bad else "ok")
+    return back(next if next.startswith("/") else "/")
+
+
+# ---- Cloudflare tokens ---------------------------------------------------
+
+@app.get("/accounts", response_class=HTMLResponse)
+def accounts(request: Request):
+    user(request)
+    with db.conn() as c:
+        rows = c.execute("""SELECT a.*, (SELECT COUNT(*) FROM records r WHERE r.account_id=a.id) AS n
+                            FROM accounts a ORDER BY a.id""").fetchall()
+    return page(request, "accounts.html", active="accounts", rows=rows)
+
+
+@app.post("/accounts")
+def add_account(request: Request, name: str = Form(...), token: str = Form(...), csrf_token: str = Form("")):
+    user(request)
+    check_csrf(request, csrf_token)
+    token = token.strip()
+    try:
+        status = cf.verify_token(token)
+        zones = cf.list_zones(token)
+    except Exception as e:
+        flash(request, f"توکن پذیرفته نشد: {e}", "err")
+        return back("/accounts")
+    with db.conn() as c:
+        c.execute("INSERT INTO accounts(name, token_enc, created_at, status, checked_at) VALUES (?,?,?,?,?)",
+                  (name.strip() or "Cloudflare", db.encrypt(token), db.now(), status, db.now()))
+    flash(request, f"توکن ذخیره شد · {len(zones)} زون در دسترس است")
+    return back("/accounts")
+
+
+@app.post("/accounts/{acc_id}/test")
+def test_account(request: Request, acc_id: int, csrf_token: str = Form("")):
+    user(request)
+    check_csrf(request, csrf_token)
+    with db.conn() as c:
+        row = c.execute("SELECT token_enc FROM accounts WHERE id=?", (acc_id,)).fetchone()
+    if not row:
+        raise HTTPException(404)
+    try:
+        zones = cf.list_zones(db.decrypt(row["token_enc"]))
+        status, msg, kind = "active", f"توکن سالم است · زون‌ها: {', '.join(z['name'] for z in zones) or '—'}", "ok"
+    except Exception as e:
+        status, msg, kind = f"error: {e}"[:200], f"خطا: {e}", "err"
+    with db.conn() as c:
+        c.execute("UPDATE accounts SET status=?, checked_at=? WHERE id=?", (status, db.now(), acc_id))
+    flash(request, msg, kind)
+    return back("/accounts")
+
+
+@app.post("/accounts/{acc_id}/delete")
+def delete_account(request: Request, acc_id: int, csrf_token: str = Form("")):
+    user(request)
+    check_csrf(request, csrf_token)
+    with db.conn() as c:
+        c.execute("DELETE FROM accounts WHERE id=?", (acc_id,))
+    flash(request, "توکن و رکوردهای وابسته از پنل حذف شدند (در کلودفلر چیزی پاک نشد)")
+    return back("/accounts")
+
+
+@app.get("/api/zones")
+def api_zones(request: Request, account: int):
+    user(request)
+    with db.conn() as c:
+        row = c.execute("SELECT token_enc FROM accounts WHERE id=?", (account,)).fetchone()
+    if not row:
+        raise HTTPException(404)
+    try:
+        return {"zones": cf.list_zones(db.decrypt(row["token_enc"]))}
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=502)
+
+
+# ---- records -------------------------------------------------------------
+
+@app.get("/records", response_class=HTMLResponse)
+def records(request: Request):
+    user(request)
+    with db.conn() as c:
+        accs = c.execute("SELECT id, name FROM accounts ORDER BY id").fetchall()
+    return page(request, "records.html", active="records", recs=load_records(), accounts=accs, s=db.get_settings())
+
+
+@app.post("/records")
+def add_record(request: Request, account_id: int = Form(...), zone: str = Form(...), name: str = Form("@"),
+               type_a: str = Form(""), type_aaaa: str = Form(""), proxied: str = Form(""), ttl: int = Form(1),
+               create_missing: str = Form(""), csrf_token: str = Form("")):
+    user(request)
+    check_csrf(request, csrf_token)
+    try:
+        zone_id, zone_name = zone.split("|", 1)
+    except ValueError:
+        flash(request, "زون را انتخاب کنید", "err")
+        return back("/records")
+    types = [t for t, on in (("A", type_a), ("AAAA", type_aaaa)) if on]
+    if not types:
+        flash(request, "حداقل یکی از A یا AAAA را انتخاب کنید", "err")
+        return back("/records")
+    full = sync.fqdn(name, zone_name)
+    if not all(p and len(p) <= 63 for p in full.split(".")) or any(ch.isspace() for ch in full):
+        flash(request, "نام رکورد درست نیست", "err")
+        return back("/records")
+    ttl = 1 if ttl < 60 else min(ttl, 86400)
+    added = []
+    with db.conn() as c:
+        for t in types:
+            cur = c.execute("""INSERT OR IGNORE INTO records(account_id, zone_id, zone_name, name, type, proxied, ttl,
+                               create_missing, created_at) VALUES (?,?,?,?,?,?,?,?,?)""",
+                            (account_id, zone_id, zone_name, full, t, 1 if proxied else 0, ttl,
+                             1 if create_missing else 0, db.now()))
+            if cur.rowcount:
+                added.append(cur.lastrowid)
+    if not added:
+        flash(request, "این رکورد قبلاً اضافه شده است", "err")
+        return back("/records")
+    for rid in added:
+        sync.run_once(only_record=rid, force=True)
+    flash(request, f"{full} اضافه و همگام شد")
+    return back("/records")
+
+
+@app.post("/records/{rid}/toggle")
+def toggle_record(request: Request, rid: int, field: str = Form(...), csrf_token: str = Form("")):
+    user(request)
+    check_csrf(request, csrf_token)
+    if field not in ("enabled", "proxied"):
+        raise HTTPException(400)
+    with db.conn() as c:
+        c.execute(f"UPDATE records SET {field} = 1 - {field}, verified_at = NULL WHERE id=?", (rid,))
+    if field == "proxied":
+        sync.run_once(only_record=rid, force=True)
+    return back("/records")
+
+
+@app.post("/records/{rid}/delete")
+def delete_record(request: Request, rid: int, csrf_token: str = Form("")):
+    user(request)
+    check_csrf(request, csrf_token)
+    with db.conn() as c:
+        c.execute("DELETE FROM records WHERE id=?", (rid,))
+    flash(request, "رکورد از پنل حذف شد (رکورد کلودفلر دست نخورد)")
+    return back("/records")
+
+
+# ---- history -------------------------------------------------------------
+
+KINDS = {"ip_change": ("تغییر IP سرور", "hold"), "updated": ("رکورد به‌روز شد", "idle"),
+         "created": ("رکورد ساخته شد", "idle"), "error": ("خطا", "talk"), "login": ("سیستم", "off")}
+
+
+@app.get("/history", response_class=HTMLResponse)
+def history(request: Request, kind: str = ""):
+    user(request)
+    with db.conn() as c:
+        if kind in KINDS:
+            rows = c.execute("SELECT * FROM events WHERE kind=? ORDER BY id DESC LIMIT 300", (kind,)).fetchall()
+        else:
+            rows = c.execute("SELECT * FROM events ORDER BY id DESC LIMIT 300").fetchall()
+    return page(request, "history.html", active="history", rows=rows, kinds=KINDS, kind=kind)
+
+
+# ---- settings ------------------------------------------------------------
+
+@app.get("/settings", response_class=HTMLResponse)
+def settings(request: Request):
+    user(request)
+    return page(request, "settings.html", active="settings", s=db.get_settings())
+
+
+@app.post("/settings")
+def save_settings(request: Request, interval: int = Form(300), verify_interval: int = Form(3600),
+                  server_name: str = Form(""), ipv4_enabled: str = Form(""), ipv6_enabled: str = Form(""),
+                  telegram_token: str = Form(""), telegram_chat: str = Form(""), notify_change: str = Form(""),
+                  notify_error: str = Form(""), csrf_token: str = Form("")):
+    user(request)
+    check_csrf(request, csrf_token)
+    vals = {"interval": max(60, min(interval, 86400)), "verify_interval": max(300, min(verify_interval, 86400 * 7)),
+            "server_name": server_name.strip()[:60], "ipv4_enabled": "1" if ipv4_enabled else "0",
+            "ipv6_enabled": "1" if ipv6_enabled else "0", "telegram_chat": telegram_chat.strip(),
+            "notify_change": "1" if notify_change else "0", "notify_error": "1" if notify_error else "0"}
+    if telegram_token.strip() == "-":
+        vals["telegram_token"] = ""
+    elif telegram_token.strip():
+        vals["telegram_token"] = db.encrypt(telegram_token.strip())
+    db.set_settings(vals)
+    sync.wake()
+    flash(request, "تنظیمات ذخیره شد")
+    return back("/settings")
+
+
+@app.post("/settings/telegram-test")
+def telegram_test(request: Request, csrf_token: str = Form("")):
+    user(request)
+    check_csrf(request, csrf_token)
+    err = sync.telegram("✅ Mahan DDNS — پیام آزمایشی")
+    flash(request, f"ارسال نشد: {err}" if err else "پیام آزمایشی فرستاده شد", "err" if err else "ok")
+    return back("/settings")
+
+
+@app.post("/settings/password")
+def change_password(request: Request, current: str = Form(...), new: str = Form(...), new2: str = Form(...),
+                    csrf_token: str = Form("")):
+    u = user(request)
+    check_csrf(request, csrf_token)
+    with db.conn() as c:
+        row = c.execute("SELECT password FROM users WHERE username=?", (u,)).fetchone()
+        if not row or not db.check_password(current, row["password"]):
+            flash(request, "رمز فعلی اشتباه است", "err")
+        elif len(new) < 8 or new != new2:
+            flash(request, "رمز جدید باید حداقل ۸ حرف و هر دو بار یکسان باشد", "err")
+        else:
+            c.execute("UPDATE users SET password=? WHERE username=?", (db.hash_password(new), u))
+            flash(request, "رمز عوض شد")
+    return back("/settings")
+
+
+@app.get("/healthz")
+def healthz():
+    s = db.get_settings()
+    return {"ok": True, "version": VERSION, "last_check": s.get("last_check")}

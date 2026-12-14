@@ -1,0 +1,8 @@
+/* The reset Tailwind gives other projects. Load first: its layer must stay below the components layer. */
+@layer reset, components;
+@layer reset {
+  *, *::before, *::after { box-sizing: border-box; }
+  body, h1, h2, h3, p { margin: 0; }
+  button { border: 0; padding: 0; background: none; color: inherit; font: inherit; }
+  input, select, textarea { font: inherit; }
+}

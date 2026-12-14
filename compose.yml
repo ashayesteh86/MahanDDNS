@@ -1,0 +1,15 @@
+# Host networking: the container must see the server's real IPv4 and IPv6 routes to find its public addresses,
+# and it creates no Docker network (so no subnet clash on production).
+services:
+  ddns:
+    build: .
+    image: mahan-ddns:latest
+    container_name: mahan-ddns
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      PORT: "${PORT:-8140}"
+      HOST: "${HOST:-0.0.0.0}"
+      TZ: Asia/Dubai
+    volumes:
+      - ./data:/data

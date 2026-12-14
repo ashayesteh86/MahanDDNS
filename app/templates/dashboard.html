@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="crumbs"><span>Mahan DDNS</span><span>›</span><span>داشبورد</span></div>
+<div class="page-head">
+  <h1 class="page-title">داشبورد</h1>
+  <form method="post" action="/sync"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-primary" data-busy="در حال بررسی…"><svg width="16" height="16"><use href="#i-sync"/></svg>بررسی و همگام‌سازی الان</button></form>
+</div>
+{% if s.last_check_error %}<div class="flash flash-err">{{ s.last_check_error }}</div>{% endif %}
+<div class="stat-grid">
+  <div class="card stat-card"><div><div class="stat-label">IPv4 عمومی</div><div class="stat-value ip">{{ s.public_ipv4 or '—' }}</div><div class="stat-sub">{% if s.ipv4_enabled != '1' %}خاموش{% elif not s.public_ipv4 %}پیدا نشد{% else %}رکورد A{% endif %}</div></div><span class="stat-icon" style="--tone:var(--accent)"><svg width="20" height="20"><use href="#i-globe"/></svg></span></div>
+  <div class="card stat-card"><div><div class="stat-label">IPv6 عمومی</div><div class="stat-value ip">{{ s.public_ipv6 or '—' }}</div><div class="stat-sub">{% if s.ipv6_enabled != '1' %}خاموش{% elif not s.public_ipv6 %}سرور IPv6 عمومی ندارد{% else %}رکورد AAAA{% endif %}</div></div><span class="stat-icon" style="--tone:var(--tint-sky)"><svg width="20" height="20"><use href="#i-globe"/></svg></span></div>
+  <div class="card stat-card"><div><div class="stat-label">رکوردها</div><div class="stat-value num">{{ recs|length }}</div><div class="stat-sub">{{ counts.ok }} به‌روز{% if counts.error %} · <span style="color:var(--st-talk)">{{ counts.error }} خطا</span>{% endif %}{% if counts.other %} · {{ counts.other }} دیگر{% endif %}</div></div><span class="stat-icon" style="--tone:{% if counts.error %}var(--st-talk){% else %}var(--st-idle){% endif %}"><svg width="20" height="20"><use href="{% if counts.error %}#i-alert{% else %}#i-check{% endif %}"/></svg></span></div>
+  <div class="card stat-card"><div><div class="stat-label">آخرین بررسی</div><div class="stat-value num" style="font-size:1rem">{{ s.last_check|t }}</div><div class="stat-sub">هر {{ (s.interval|int // 60) }} دقیقه</div></div><span class="stat-icon" style="--tone:var(--tint-orange)"><svg width="20" height="20"><use href="#i-clock"/></svg></span></div>
+</div>
+
+{% if not n_accounts %}
+<div class="card" style="margin-top:1rem"><div class="empty">هنوز توکن کلودفلری اضافه نشده. <a href="/accounts" style="color:var(--accent)">افزودن توکن</a></div></div>
+{% endif %}
+
+<div class="two-col" style="margin-top:1rem">
+  <div class="card" style="overflow-x:auto">
+    <div class="card-head"><h2 class="card-title">وضعیت رکوردها</h2><a class="btn btn-sm" href="/records">مدیریت</a></div>
+    {% if recs %}
+    <table class="grid-table"><thead><tr><th>نام</th><th>نوع</th><th>IP</th><th>وضعیت</th></tr></thead><tbody>
+    {% for r in recs %}{% set st = r.status if r.enabled else 'off' %}
+      <tr><td class="ip">{{ r.name }}</td><td>{{ r.type }}</td><td class="ip">{{ r.last_ip or '—' }}</td>
+      <td><span class="chip" style="background:var(--st-{{ STATUS[st][1] }}-soft);color:var(--st-{{ STATUS[st][1] }})">{{ STATUS[st][0] }}</span></td></tr>
+    {% endfor %}</tbody></table>
+    {% else %}<div class="empty">رکوردی تعریف نشده</div>{% endif %}
+  </div>
+  <div class="card" style="overflow-x:auto">
+    <div class="card-head"><h2 class="card-title">آخرین رویدادها</h2><a class="btn btn-sm" href="/history">همه</a></div>
+    {% if events %}
+    <table class="grid-table"><tbody>
+    {% for e in events %}
+      <tr><td class="muted num" style="white-space:nowrap">{{ e.at|t }}</td><td><span class="ip">{{ e.record or '' }}</span><div class="muted" style="font-size:.78rem">{% if e.kind=='error' %}<span class="err-text">{{ e.message }}</span>{% else %}<span class="ip">{{ e.old_ip or '—' }} → {{ e.new_ip }}</span>{% endif %}</div></td></tr>
+    {% endfor %}</tbody></table>
+    {% else %}<div class="empty">هنوز تغییری ثبت نشده</div>{% endif %}
+  </div>
+</div>
+{% endblock %}

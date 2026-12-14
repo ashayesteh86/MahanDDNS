@@ -1,0 +1,45 @@
+/* Mahan theme: page frame for projects without React or Tailwind. See demo.html for the markup.
+   React + Tailwind projects can follow reference/App-shell.jsx instead. */
+.app-shell { display: flex; min-height: 100vh; }
+.app-nav { position: fixed; inset-block: 0; inset-inline-start: 0; z-index: 40; display: flex; flex-direction: column; width: 16rem; background: var(--nav-bg); color: var(--nav-ink); transform: translateX(100%); transition: transform .2s, width .2s; }
+.app-nav:dir(ltr) { transform: translateX(-100%); }
+.app-shell[data-menu="open"] .app-nav { transform: none; }
+.app-scrim { display: none; position: fixed; inset: 0; z-index: 30; background: rgb(0 0 0 / .4); }
+.app-shell[data-menu="open"] .app-scrim { display: block; }
+.app-brand { display: flex; align-items: center; gap: .625rem; flex-shrink: 0; height: 68px; padding-inline: 1.25rem; border-bottom: 1px solid var(--nav-line); }
+.app-logo { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 2.25rem; height: 2.25rem; border-radius: .5rem; background: var(--accent); color: var(--accent-ink); box-shadow: 0 8px 14px rgb(0 0 0 / .2); }
+.app-brand-name { font-size: 15px; font-weight: 700; line-height: 1.25rem; color: #fff; }
+.app-brand-sub { font-size: 11px; color: var(--nav-label); }
+.app-menu { flex: 1; overflow-y: auto; padding: .75rem; }
+.app-menu-title { padding: 1.25rem .75rem .5rem; font-size: 11px; font-weight: 600; letter-spacing: .05em; color: var(--nav-label); }
+.app-menu a { display: flex; align-items: center; gap: .75rem; margin-bottom: .125rem; padding: .625rem .75rem; border-radius: .375rem; font-size: 13.5px; color: var(--nav-ink); text-decoration: none; transition: background .15s, color .15s; }
+.app-menu a:hover { background: var(--nav-hover); color: #fff; }
+.app-menu a[aria-current="page"] { background: var(--nav-active); color: #fff; font-weight: 600; }
+.app-menu svg { width: 18px; height: 18px; flex-shrink: 0; }
+.app-nav-box { margin: .75rem; padding: .75rem; border: 1px solid var(--nav-line); border-radius: .5rem; background: var(--nav-hover); font-size: .75rem; color: #fff; }
+.app-main { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 100vh; }
+.app-header { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: .5rem; height: 68px; padding-inline: 1rem; background: var(--surface); border-bottom: 1px solid var(--line); }
+.app-spacer { flex: 1; }
+.app-pill { display: inline-flex; align-items: center; gap: .5rem; padding: .375rem .75rem; border: 1px solid var(--line); border-radius: .375rem; background: var(--surface-2); font-size: 13px; color: var(--ink-2); }
+.app-avatar { display: flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; border-radius: .5rem; background: var(--accent); color: var(--accent-ink); font-size: .85rem; font-weight: 700; }
+.app-content { flex: 1; padding: 1rem; }
+.app-footer { padding: 1rem; border-top: 1px solid var(--line); background: var(--surface); font-size: .75rem; color: var(--ink-3); text-align: center; }
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-bottom: .5rem; font-size: 13px; color: var(--accent); }
+.crumbs > :last-child { color: var(--ink); font-weight: 600; }
+.stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.stat-card { display: flex; align-items: center; gap: .75rem; padding: 1rem; }
+.stat-card > div { flex: 1; min-width: 0; }
+.stat-label { font-size: 13px; color: var(--ink-3); }
+.stat-value { margin-top: .25rem; font-size: 1.5rem; font-weight: 700; line-height: 1.25; }
+.stat-sub { margin-top: .25rem; font-size: .75rem; color: var(--ink-3); }
+@media (min-width: 1024px) {
+  .app-nav, .app-nav:dir(ltr) { position: sticky; top: 0; height: 100vh; transform: none; flex-shrink: 0; }
+  .app-scrim, .app-shell[data-menu="open"] .app-scrim { display: none; }
+  .app-header { padding-inline: 1.5rem; }
+  .app-content { padding: 1.5rem; }
+  .stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .app-shell[data-collapsed="true"] .app-nav { width: 76px; }
+  .app-shell[data-collapsed="true"] :is(.app-brand > div:last-child, .app-menu-title, .app-menu a span, .app-nav-box) { display: none; }
+  .app-shell[data-collapsed="true"] .app-brand { justify-content: center; padding-inline: 0; }
+  .app-shell[data-collapsed="true"] .app-menu a { justify-content: center; padding-inline: 0; }
+}
