@@ -50,6 +50,20 @@ def list_zones(token: str) -> list[dict]:
             page += 1
 
 
+def list_records(token: str, zone_id: str) -> list[dict]:
+    """All DNS records of a zone (every type), sorted by name."""
+    out, page = [], 1
+    with _client(token) as c:
+        while True:
+            body = _check(c.get(f"/zones/{zone_id}/dns_records", params={"per_page": 100, "page": page}))
+            out += [{"id": r["id"], "name": r["name"], "type": r["type"], "content": r.get("content", ""),
+                     "proxied": bool(r.get("proxied")), "ttl": r.get("ttl", 1)} for r in body["result"]]
+            info = body.get("result_info") or {}
+            if page >= (info.get("total_pages") or 1):
+                return sorted(out, key=lambda r: (r["name"], r["type"]))
+            page += 1
+
+
 def find_record(token: str, zone_id: str, fqdn: str, rtype: str) -> dict | None:
     with _client(token) as c:
         body = _check(c.get(f"/zones/{zone_id}/dns_records", params={"name": fqdn, "type": rtype}))

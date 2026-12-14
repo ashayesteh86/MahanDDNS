@@ -19,7 +19,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from . import cloudflare as cf
 from . import db, sync
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 BASE = Path(__file__).parent
 TZ = ZoneInfo(os.environ.get("TZ", "Asia/Dubai"))
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -289,6 +289,24 @@ def api_zones(request: Request, account: int):
         return JSONResponse({"error": str(e)}, status_code=502)
 
 
+@app.get("/api/records")
+def api_records(request: Request, account: int, zone_id: str):
+    user(request)
+    with db.conn() as c:
+        row = c.execute("SELECT token_enc FROM accounts WHERE id=?", (account,)).fetchone()
+        managed = {(r["name"], r["type"]) for r in c.execute("SELECT name, type FROM records WHERE zone_id=?", (zone_id,))}
+    if not row:
+        raise HTTPException(404)
+    try:
+        recs = cf.list_records(db.decrypt(row["token_enc"]), zone_id)
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=502)
+    for r in recs:
+        r["managed"] = (r["name"], r["type"]) in managed
+    s = db.get_settings()
+    return {"records": recs, "ipv4": s.get("public_ipv4") or "", "ipv6": s.get("public_ipv6") or ""}
+
+
 # ---- records -------------------------------------------------------------
 
 @app.get("/records", response_class=HTMLResponse)
@@ -334,6 +352,41 @@ def add_record(request: Request, account_id: int = Form(...), zone: str = Form(.
     for rid in added:
         sync.run_once(only_record=rid, force=True)
     flash(request, f"{full} اضافه و همگام شد")
+    return back("/records")
+
+
+@app.post("/records/import")
+def import_records(request: Request, account_id: int = Form(...), zone: str = Form(...),
+                   pick: list[str] = Form([]), csrf_token: str = Form("")):
+    """Put existing Cloudflare records under DDNS. pick = "type|name|proxied|ttl"."""
+    user(request)
+    check_csrf(request, csrf_token)
+    try:
+        zone_id, zone_name = zone.split("|", 1)
+    except ValueError:
+        flash(request, "زون را انتخاب کنید", "err")
+        return back("/records")
+    added = []
+    with db.conn() as c:
+        for p in pick:
+            try:
+                rtype, name, proxied, ttl = p.split("|")
+            except ValueError:
+                continue
+            if rtype not in ("A", "AAAA") or not (name == zone_name or name.endswith("." + zone_name)):
+                continue
+            cur = c.execute("""INSERT OR IGNORE INTO records(account_id, zone_id, zone_name, name, type, proxied, ttl,
+                               create_missing, created_at) VALUES (?,?,?,?,?,?,?,1,?)""",
+                            (account_id, zone_id, zone_name, name, rtype, 1 if proxied == "1" else 0,
+                             int(ttl) if ttl.isdigit() else 1, db.now()))
+            if cur.rowcount:
+                added.append(cur.lastrowid)
+    if not added:
+        flash(request, "رکوردی انتخاب نشد یا همه قبلاً در DDNS بودند", "err")
+        return back("/records")
+    for rid in added:
+        sync.run_once(only_record=rid, force=True)
+    flash(request, f"{len(added)} رکورد به DDNS اضافه و همگام شد")
     return back("/records")
 
 

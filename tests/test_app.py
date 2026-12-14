@@ -93,3 +93,35 @@ def test_full_flow():
     assert "Authentication error" in c.get("/history").text
     for p in ("/", "/records", "/accounts", "/settings", "/history?kind=error"):
         assert c.get(p).status_code == 200, p
+
+
+@respx.mock
+def test_list_and_import():
+    os.environ["DDNS_FORCE_IPV4"] = "203.0.113.50"
+    c = TestClient(app)
+    t = csrf(c, "/login")
+    from app.main import has_users
+    if has_users():
+        c.post("/login", data={"username": "admin", "password": "secret123", "csrf_token": t})
+    respx.get(f"{CF}/zones/z1/dns_records", params={"per_page": "100", "page": "1"}).mock(return_value=ok([
+        {"id": "x1", "name": "mail.example.com", "type": "A", "content": "198.51.100.9", "proxied": False, "ttl": 300},
+        {"id": "x2", "name": "example.com", "type": "MX", "content": "mail.example.com", "ttl": 1},
+        {"id": "r1", "name": "home.example.com", "type": "A", "content": "203.0.113.50", "proxied": False, "ttl": 1},
+    ], {"total_pages": 1}))
+    d = c.get("/api/records", params={"account": 1, "zone_id": "z1"}).json()
+    assert [r["name"] for r in d["records"]] == ["example.com", "home.example.com", "mail.example.com"]
+    assert {r["name"]: r["managed"] for r in d["records"]}["home.example.com"] is True
+    assert d["ipv4"]
+
+    respx.get(f"{CF}/zones/z1/dns_records", params={"name": "mail.example.com", "type": "A"}).mock(
+        return_value=ok([{"id": "x1", "content": "198.51.100.9", "proxied": False, "ttl": 300}]))
+    patch = respx.patch(f"{CF}/zones/z1/dns_records/x1").mock(return_value=ok({"id": "x1"}))
+    t = csrf(c, "/records")
+    r = c.post("/records/import", data={"account_id": "1", "zone": "z1|example.com", "csrf_token": t,
+                                        "pick": ["A|mail.example.com|0|300", "MX|example.com|0|1", "A|evil.other.com|0|1"]},
+               follow_redirects=True)
+    assert "1 رکورد به DDNS" in r.text
+    assert patch.call_count == 1 and b'"ttl":300' in patch.calls[0].request.content.replace(b" ", b"")
+    with db.conn() as cx:
+        assert cx.execute("SELECT status FROM records WHERE name='mail.example.com'").fetchone()[0] == "ok"
+        assert cx.execute("SELECT COUNT(*) FROM records WHERE name='evil.other.com'").fetchone()[0] == 0

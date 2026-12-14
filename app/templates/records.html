@@ -27,6 +27,17 @@
     <div style="margin-top:.9rem"><button class="btn btn-primary" data-busy="در حال افزودن…">افزودن و همگام‌سازی</button></div>
   </form>
 </div>
+<form class="card" method="post" action="/records/import" id="cfcard" style="margin-top:1rem;overflow-x:auto" hidden>
+  <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="account_id" id="imp-acc"><input type="hidden" name="zone" id="imp-zone">
+  <div class="card-head">
+    <h2 class="card-title">رکوردهای موجود در کلودفلر <span class="muted num" id="cf-count" style="font-weight:400;font-size:.8rem"></span></h2>
+    <input class="input" id="cf-q" placeholder="جستجو…" style="max-width:14rem">
+    <label class="check"><input type="checkbox" id="cf-all-types"> همه نوع‌ها</label>
+    <button class="btn btn-primary btn-sm" id="imp-btn" disabled data-busy="در حال افزودن…">افزودن انتخاب‌شده‌ها به DDNS</button>
+  </div>
+  <div class="hint" style="padding:.5rem 1.25rem 0">رکوردهای A و AAAA را می‌توان به DDNS سپرد؛ بعد از افزودن، IP آن‌ها با IP عمومی همین سرور یکی می‌شود.</div>
+  <div id="cf-body"><div class="empty">…</div></div>
+</form>
 {% else %}
 <div class="card"><div class="empty">اول یک <a href="/accounts" style="color:var(--accent)">توکن کلودفلر</a> اضافه کنید.</div></div>
 {% endif %}
@@ -69,6 +80,55 @@ async function loadZones() {
   } catch (e) { zone.innerHTML = '<option value="">خطا: ' + e.message.replace(/</g, "&lt;") + "</option>"; }
   preview();
 }
-if (acc) { acc.onchange = loadZones; zone.onchange = preview; nameI.oninput = preview; loadZones(); }
+const cfCard = document.getElementById("cfcard"), cfBody = document.getElementById("cf-body"), cfQ = document.getElementById("cf-q"),
+      cfAll = document.getElementById("cf-all-types"), impBtn = document.getElementById("imp-btn"), cfCount = document.getElementById("cf-count");
+let cfData = null;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+function renderRecords() {
+  if (!cfData) return;
+  const q = cfQ.value.trim().toLowerCase();
+  const rows = cfData.records.filter(r => (cfAll.checked || r.type === "A" || r.type === "AAAA") && (!q || r.name.includes(q) || r.content.includes(q)));
+  const nA = cfData.records.filter(r => r.type === "A" || r.type === "AAAA").length;
+  cfCount.textContent = `(${nA} رکورد A/AAAA از ${cfData.records.length})`;
+  if (!rows.length) { cfBody.innerHTML = '<div class="empty">رکوردی پیدا نشد</div>'; return updateBtn(); }
+  let h = '<table class="grid-table"><thead><tr><th></th><th>نام</th><th>نوع</th><th>مقدار</th><th>پروکسی</th><th>TTL</th><th>وضعیت</th></tr></thead><tbody>';
+  for (const r of rows) {
+    const can = (r.type === "A" || r.type === "AAAA") && !r.managed;
+    const mine = r.type === "A" ? cfData.ipv4 : r.type === "AAAA" ? cfData.ipv6 : "";
+    let st = "";
+    if (r.managed) st = '<span class="chip" style="background:var(--st-idle-soft);color:var(--st-idle)">در DDNS</span>';
+    else if (mine && r.content === mine) st = '<span class="chip" style="background:var(--accent-soft);color:var(--accent)">همین سرور</span>';
+    const val = `${r.type}|${r.name}|${r.proxied ? 1 : 0}|${r.ttl}`;
+    h += `<tr><td>${can ? `<input type="checkbox" name="pick" value="${esc(val)}" aria-label="انتخاب ${esc(r.name)}">` : ""}</td>
+      <td class="ip">${esc(r.name)}</td><td>${esc(r.type)}</td><td class="ip" style="max-width:22rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.content)}">${esc(r.content)}</td>
+      <td>${r.proxied ? "☁️" : "—"}</td><td class="num">${r.ttl === 1 ? "خودکار" : r.ttl}</td><td>${st}</td></tr>`;
+  }
+  cfBody.innerHTML = h + "</tbody></table>";
+  updateBtn();
+}
+function updateBtn() {
+  const n = cfCard.querySelectorAll('input[name="pick"]:checked').length;
+  impBtn.disabled = !n; impBtn.textContent = n ? `افزودن ${n} رکورد به DDNS` : "افزودن انتخاب‌شده‌ها به DDNS";
+}
+async function loadRecords() {
+  if (!zone.value) { cfCard.hidden = true; return; }
+  cfCard.hidden = false; cfData = null; cfBody.innerHTML = '<div class="empty">در حال خواندن رکوردها از کلودفلر…</div>';
+  document.getElementById("imp-acc").value = acc.value; document.getElementById("imp-zone").value = zone.value;
+  try {
+    const r = await fetch(`/api/records?account=${acc.value}&zone_id=${encodeURIComponent(zone.value.split("|")[0])}`), d = await r.json();
+    if (d.error) throw new Error(d.error);
+    cfData = d; renderRecords();
+  } catch (e) { cfBody.innerHTML = '<div class="empty" style="color:var(--st-talk)">خطا: ' + esc(e.message) + "</div>"; }
+}
+if (cfCard) {
+  cfQ.oninput = renderRecords; cfAll.onchange = renderRecords; cfCard.addEventListener("change", e => { if (e.target.name === "pick") updateBtn(); });
+  cfCard.addEventListener("submit", e => {
+    const picks = [...cfCard.querySelectorAll('input[name="pick"]:checked')].map(i => i.value.split("|"));
+    const lines = picks.map(([t, n]) => { const r = cfData.records.find(x => x.type === t && x.name === n); const mine = t === "A" ? cfData.ipv4 : cfData.ipv6;
+      return `${n} (${t}): ${r.content} → ${mine || "بدون IP"}`; });
+    if (!confirm("این رکوردها به IP همین سرور تغییر می‌کنند:\n\n" + lines.join("\n") + "\n\nادامه؟")) { e.preventDefault(); impBtn.disabled = false; updateBtn(); }
+  });
+}
+if (acc) { acc.onchange = loadZones; zone.onchange = () => { preview(); loadRecords(); }; nameI.oninput = preview; loadZones().then(loadRecords); }
 </script>
 {% endblock %}
