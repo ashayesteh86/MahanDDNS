@@ -1,4 +1,4 @@
-import os, re, tempfile
+import json, os, re, tempfile
 os.environ["DATA_DIR"] = tempfile.mkdtemp()
 os.environ["DDNS_NO_LOOP"] = "1"
 os.environ["DDNS_FORCE_IPV4"] = "203.0.113.7"
@@ -113,15 +113,70 @@ def test_list_and_import():
     assert {r["name"]: r["managed"] for r in d["records"]}["home.example.com"] is True
     assert d["ipv4"]
 
-    respx.get(f"{CF}/zones/z1/dns_records", params={"name": "mail.example.com", "type": "A"}).mock(
-        return_value=ok([{"id": "x1", "content": "198.51.100.9", "proxied": False, "ttl": 300}]))
+    respx.get(f"{CF}/zones/z1/dns_records/x1").mock(
+        return_value=ok({"id": "x1", "content": "198.51.100.9", "proxied": False, "ttl": 300}))
     patch = respx.patch(f"{CF}/zones/z1/dns_records/x1").mock(return_value=ok({"id": "x1"}))
     t = csrf(c, "/records")
     r = c.post("/records/import", data={"account_id": "1", "zone": "z1|example.com", "csrf_token": t,
-                                        "pick": ["A|mail.example.com|0|300", "MX|example.com|0|1", "A|evil.other.com|0|1"]},
+                                        "pick": ["x1|A|mail.example.com|0|300", "x2|MX|example.com|0|1", "x9|A|evil.other.com|0|1"]},
                follow_redirects=True)
     assert "1 رکورد به DDNS" in r.text
     assert patch.call_count == 1 and b'"ttl":300' in patch.calls[0].request.content.replace(b" ", b"")
     with db.conn() as cx:
         assert cx.execute("SELECT status FROM records WHERE name='mail.example.com'").fetchone()[0] == "ok"
         assert cx.execute("SELECT COUNT(*) FROM records WHERE name='evil.other.com'").fetchone()[0] == 0
+
+
+@respx.mock
+def test_manual_dns():
+    c = TestClient(app)
+    c.post("/login", data={"username": "admin", "password": "secret123", "csrf_token": csrf(c, "/login")})
+    h = {"X-CSRF-Token": csrf(c)}
+    b = {"account": 1, "zone_id": "z1"}
+    url = f"{CF}/zones/z1/dns_records"
+    respx.get(f"{CF}/zones").mock(return_value=ok([ZONE], {"total_pages": 1}))
+    post = respx.post(url).mock(side_effect=lambda r: ok({"id": "n", **json.loads(r.content)}))
+    sent = lambda route: json.loads(route.calls[-1].request.content)
+
+    assert c.post("/api/dns", json=b).status_code == 400  # no CSRF header
+    for bad in ({"type": "A", "name": "w", "content": "::1"}, {"type": "TXT", "name": "w", "content": " "},
+                {"type": "MX", "name": "@", "content": "m.example.com", "priority": ""}, {"type": "A", "name": "a b", "content": "1.1.1.1"}):
+        assert c.post("/api/dns", json=b | bad, headers=h).status_code == 400, bad
+    assert post.call_count == 0
+
+    assert c.post("/api/dns", json=b | {"type": "MX", "name": "@", "content": "m.example.com", "priority": "0", "ttl": 300}, headers=h).json() == {"ok": True}
+    assert sent(post) == {"type": "MX", "name": "example.com", "ttl": 300, "comment": "", "content": "m.example.com", "priority": 0}
+    srv = {"priority": 0, "weight": 5, "port": 5061, "target": "sip.example.com"}
+    assert c.post("/api/dns", json=b | {"type": "SRV", "name": "_sip._tls", "data": srv}, headers=h).status_code == 200
+    assert sent(post)["data"] == srv and "content" not in sent(post)
+
+    # edit: proxied forces automatic TTL, a stale form is refused
+    old = {"id": "c1", "type": "CNAME", "name": "www.example.com", "content": "a.com", "ttl": 300, "proxied": False, "modified_on": "t1"}
+    respx.get(f"{url}/c1").mock(return_value=ok(old))
+    patch = respx.patch(f"{url}/c1").mock(side_effect=lambda r: ok({**old, **json.loads(r.content)}))
+    edit = b | {"name": "www", "content": "b.com", "ttl": 300, "proxied": True}
+    assert c.post("/api/dns/c1", json=edit | {"modified_on": "t0"}, headers=h).status_code == 409
+    assert patch.call_count == 0
+    assert c.post("/api/dns/c1", json=edit | {"modified_on": "t1"}, headers=h).status_code == 200
+    assert sent(patch)["content"] == "b.com" and sent(patch)["ttl"] == 1
+
+    # a DDNS record: IP and delete are refused, TTL is allowed and remembered; a twin with the same name is free
+    own = {"id": "x1", "type": "A", "name": "mail.example.com", "content": "203.0.113.50", "ttl": 300, "proxied": False, "modified_on": "t1"}
+    respx.get(f"{url}/x1").mock(return_value=ok(own))
+    patch = respx.patch(f"{url}/x1").mock(return_value=ok(own))
+    e = b | {"name": "mail", "content": "8.8.8.8", "ttl": 600, "modified_on": "t1"}
+    assert c.post("/api/dns/x1", json=e, headers=h).status_code == 409
+    assert c.post("/api/dns/x1/delete", json=b, headers=h).status_code == 409
+    assert c.post("/api/dns/x1", json=e | {"content": "203.0.113.50"}, headers=h).status_code == 200
+    with db.conn() as cx:
+        assert cx.execute("SELECT ttl FROM records WHERE name='mail.example.com'").fetchone()[0] == 600
+    respx.get(f"{url}/x7").mock(return_value=ok(own | {"id": "x7"}))
+    rm = respx.delete(f"{url}/x7").mock(return_value=ok({"id": "x7"}))
+    assert c.post("/api/dns/x7/delete", json=b, headers=h).status_code == 200 and rm.call_count == 1
+
+    # Cloudflare's own message reaches the user, history shows the edits
+    respx.post(url).mock(return_value=httpx.Response(400, json={"success": False, "errors": [{"code": 81057, "message": "already exists"}]}))
+    r = c.post("/api/dns", json=b | {"type": "TXT", "name": "t", "content": "x"}, headers=h)
+    assert r.status_code == 502 and "already exists" in r.json()["error"]
+    t = c.get("/history").text
+    assert "ویرایش دستی" in t and "حذف دستی" in t and c.get("/dns").status_code == 200

@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="crumbs"><span>مدیریت</span><span>›</span><span>رکوردهای DNS</span></div>
+<div class="crumbs"><span>مدیریت</span><span>›</span><span>رکوردهای DDNS</span></div>
 <div class="page-head">
-  <h1 class="page-title">رکوردهای DNS</h1>
+  <h1 class="page-title">رکوردهای DDNS</h1>
   <form method="post" action="/sync"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="next" value="/records"><button class="btn" data-busy="در حال همگام‌سازی…"><svg width="16" height="16"><use href="#i-sync"/></svg>همگام‌سازی همه</button></form>
 </div>
 
@@ -32,7 +32,7 @@
   <div class="card-head">
     <h2 class="card-title">رکوردهای موجود در کلودفلر <span class="muted num" id="cf-count" style="font-weight:400;font-size:.8rem"></span></h2>
     <input class="input" id="cf-q" placeholder="جستجو…" style="max-width:14rem">
-    <label class="check"><input type="checkbox" id="cf-all-types"> همه نوع‌ها</label>
+    <a class="btn btn-sm" href="/dns">همه نوع‌ها و ویرایش دستی</a>
     <button class="btn btn-primary btn-sm" id="imp-btn" disabled data-busy="در حال افزودن…">افزودن انتخاب‌شده‌ها به DDNS</button>
   </div>
   <div class="hint" style="padding:.5rem 1.25rem 0">رکوردهای A و AAAA را می‌توان به DDNS سپرد؛ بعد از افزودن، IP آن‌ها با IP عمومی همین سرور یکی می‌شود.</div>
@@ -81,13 +81,13 @@ async function loadZones() {
   preview();
 }
 const cfCard = document.getElementById("cfcard"), cfBody = document.getElementById("cf-body"), cfQ = document.getElementById("cf-q"),
-      cfAll = document.getElementById("cf-all-types"), impBtn = document.getElementById("imp-btn"), cfCount = document.getElementById("cf-count");
+      impBtn = document.getElementById("imp-btn"), cfCount = document.getElementById("cf-count");
 let cfData = null;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 function renderRecords() {
   if (!cfData) return;
   const q = cfQ.value.trim().toLowerCase();
-  const rows = cfData.records.filter(r => (cfAll.checked || r.type === "A" || r.type === "AAAA") && (!q || r.name.includes(q) || r.content.includes(q)));
+  const rows = cfData.records.filter(r => (r.type === "A" || r.type === "AAAA") && (!q || r.name.includes(q) || r.content.includes(q)));
   const nA = cfData.records.filter(r => r.type === "A" || r.type === "AAAA").length;
   cfCount.textContent = `(${nA} رکورد A/AAAA از ${cfData.records.length})`;
   if (!rows.length) { cfBody.innerHTML = '<div class="empty">رکوردی پیدا نشد</div>'; return updateBtn(); }
@@ -98,7 +98,7 @@ function renderRecords() {
     let st = "";
     if (r.managed) st = '<span class="chip" style="background:var(--st-idle-soft);color:var(--st-idle)">در DDNS</span>';
     else if (mine && r.content === mine) st = '<span class="chip" style="background:var(--accent-soft);color:var(--accent)">همین سرور</span>';
-    const val = `${r.type}|${r.name}|${r.proxied ? 1 : 0}|${r.ttl}`;
+    const val = `${r.id}|${r.type}|${r.name}|${r.proxied ? 1 : 0}|${r.ttl}`;
     h += `<tr><td>${can ? `<input type="checkbox" name="pick" value="${esc(val)}" aria-label="انتخاب ${esc(r.name)}">` : ""}</td>
       <td class="ip">${esc(r.name)}</td><td>${esc(r.type)}</td><td class="ip" style="max-width:22rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.content)}">${esc(r.content)}</td>
       <td>${r.proxied ? "☁️" : "—"}</td><td class="num">${r.ttl === 1 ? "خودکار" : r.ttl}</td><td>${st}</td></tr>`;
@@ -121,10 +121,10 @@ async function loadRecords() {
   } catch (e) { cfBody.innerHTML = '<div class="empty" style="color:var(--st-talk)">خطا: ' + esc(e.message) + "</div>"; }
 }
 if (cfCard) {
-  cfQ.oninput = renderRecords; cfAll.onchange = renderRecords; cfCard.addEventListener("change", e => { if (e.target.name === "pick") updateBtn(); });
+  cfQ.oninput = renderRecords; cfCard.addEventListener("change", e => { if (e.target.name === "pick") updateBtn(); });
   cfCard.addEventListener("submit", e => {
     const picks = [...cfCard.querySelectorAll('input[name="pick"]:checked')].map(i => i.value.split("|"));
-    const lines = picks.map(([t, n]) => { const r = cfData.records.find(x => x.type === t && x.name === n); const mine = t === "A" ? cfData.ipv4 : cfData.ipv6;
+    const lines = picks.map(([id, t, n]) => { const r = cfData.records.find(x => x.id === id); const mine = t === "A" ? cfData.ipv4 : cfData.ipv6;
       return `${n} (${t}): ${r.content} → ${mine || "بدون IP"}`; });
     if (!confirm("این رکوردها به IP همین سرور تغییر می‌کنند:\n\n" + lines.join("\n") + "\n\nادامه؟")) { e.preventDefault(); impBtn.disabled = false; updateBtn(); }
   });

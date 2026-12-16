@@ -1,6 +1,8 @@
 """Mahan DDNS web panel."""
 from __future__ import annotations
 
+import ipaddress
+import json
 import logging
 import os
 import secrets
@@ -10,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import Body, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -19,7 +21,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from . import cloudflare as cf
 from . import db, sync
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 BASE = Path(__file__).parent
 TZ = ZoneInfo(os.environ.get("TZ", "Asia/Dubai"))
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -289,12 +291,20 @@ def api_zones(request: Request, account: int):
         return JSONResponse({"error": str(e)}, status_code=502)
 
 
+def managed_row(zone_id: str, rec: dict):
+    """The DDNS entry that looks after this Cloudflare record, if any. Several records may share a name and type,
+    so the Cloudflare id decides; the name is used only for an entry that has never synced."""
+    with db.conn() as c:
+        return c.execute("""SELECT * FROM records WHERE zone_id=? AND
+                            (cf_record_id=? OR (cf_record_id IS NULL AND name=? AND type=?))""",
+                         (zone_id, rec["id"], rec["name"], rec["type"])).fetchone()
+
+
 @app.get("/api/records")
 def api_records(request: Request, account: int, zone_id: str):
     user(request)
     with db.conn() as c:
         row = c.execute("SELECT token_enc FROM accounts WHERE id=?", (account,)).fetchone()
-        managed = {(r["name"], r["type"]) for r in c.execute("SELECT name, type FROM records WHERE zone_id=?", (zone_id,))}
     if not row:
         raise HTTPException(404)
     try:
@@ -302,9 +312,162 @@ def api_records(request: Request, account: int, zone_id: str):
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=502)
     for r in recs:
-        r["managed"] = (r["name"], r["type"]) in managed
+        r["managed"] = managed_row(zone_id, r) is not None
     s = db.get_settings()
     return {"records": recs, "ipv4": s.get("public_ipv4") or "", "ipv6": s.get("public_ipv6") or ""}
+
+
+# ---- manual DNS management -----------------------------------------------
+
+PROXIABLE = ("A", "AAAA", "CNAME")
+
+
+@app.get("/dns", response_class=HTMLResponse)
+def dns_page(request: Request):
+    user(request)
+    with db.conn() as c:
+        accs = c.execute("SELECT id, name FROM accounts ORDER BY id").fetchall()
+    return page(request, "dns.html", active="dns", accounts=accs)
+
+
+def account_token(acc_id) -> str:
+    with db.conn() as c:
+        row = c.execute("SELECT token_enc FROM accounts WHERE id=?", (acc_id,)).fetchone()
+    if not row:
+        raise HTTPException(404)
+    return db.decrypt(row["token_enc"])
+
+
+def record_value(r: dict) -> str:
+    pr = r.get("priority")
+    return f"{pr} {r.get('content', '')}" if r.get("type") == "MX" and pr is not None else str(r.get("content", ""))
+
+
+def clean_record(body: dict, rtype: str, zone_name: str) -> dict:
+    """Checks the form and returns the Cloudflare payload. Raises ValueError with a message for the user."""
+    name = sync.fqdn(str(body.get("name") or "@"), zone_name)
+    if any(ch.isspace() for ch in name) or not all(p and len(p) <= 63 for p in name.split(".")):
+        raise ValueError("نام رکورد درست نیست")
+    try:
+        ttl = int(body.get("ttl") or 1)
+    except (TypeError, ValueError):
+        raise ValueError("TTL درست نیست")
+    out: dict = {"type": rtype, "name": name, "ttl": 1 if ttl < 30 else min(ttl, 86400),
+                 "comment": str(body.get("comment") or "").strip()}
+    if rtype in PROXIABLE:
+        out["proxied"] = bool(body.get("proxied"))
+        if out["proxied"]:
+            out["ttl"] = 1  # Cloudflare only accepts "auto" for proxied records
+    if body.get("data") is not None:
+        if not isinstance(body["data"], dict) or not body["data"]:
+            raise ValueError("داده رکورد درست نیست")
+        out["data"] = body["data"]
+        return out
+    content = str(body.get("content") or "").strip()
+    if not content:
+        raise ValueError("مقدار رکورد خالی است")
+    if rtype in ("A", "AAAA"):
+        try:
+            ok = ipaddress.ip_address(content).version == (4 if rtype == "A" else 6)
+        except ValueError:
+            ok = False
+        if not ok:
+            raise ValueError("برای A یک IPv4 و برای AAAA یک IPv6 معتبر وارد کنید")
+    out["content"] = content
+    if rtype == "MX":
+        try:
+            out["priority"] = int(body.get("priority"))
+        except (TypeError, ValueError):
+            out["priority"] = -1
+        if not 0 <= out["priority"] <= 65535:
+            raise ValueError("اولویت MX باید عددی بین ۰ تا ۶۵۵۳۵ باشد")
+    return out
+
+
+def api_error(msg, status: int = 400) -> JSONResponse:
+    return JSONResponse({"error": str(msg)}, status_code=status)
+
+
+def find_zone(token: str, zone_id: str) -> str:
+    for z in cf.list_zones(token):
+        if z["id"] == zone_id:
+            return z["name"]
+    raise ValueError("این دامنه در دسترس توکن نیست")
+
+
+@app.post("/api/dns")
+def dns_create(request: Request, body: dict = Body(...)):
+    user(request)
+    check_csrf(request, request.headers.get("x-csrf-token", ""))
+    token, zone_id = account_token(body.get("account")), str(body.get("zone_id"))
+    rtype = str(body.get("type") or "").upper()
+    try:
+        if not rtype.isalnum():
+            raise ValueError("نوع رکورد را انتخاب کنید")
+        data = clean_record(body, rtype, find_zone(token, zone_id))
+        new = cf.create_raw(token, zone_id, data)
+    except ValueError as e:
+        return api_error(e)
+    except Exception as e:
+        return api_error(e, 502)
+    db.add_event("dns_create", f"{data['name']} ({rtype})", None, record_value(new), f"دستی، توسط {user(request)}")
+    return {"ok": True}
+
+
+@app.post("/api/dns/{record_id}")
+def dns_update(request: Request, record_id: str, body: dict = Body(...)):
+    user(request)
+    check_csrf(request, request.headers.get("x-csrf-token", ""))
+    token, zone_id = account_token(body.get("account")), str(body.get("zone_id"))
+    with sync._run_lock:  # the DDNS loop must not write the same record half-way through
+        try:
+            zone_name = find_zone(token, zone_id)
+            old = cf.get_record(token, zone_id, record_id)
+            if old is None:
+                return api_error("این رکورد دیگر در کلودفلر نیست؛ فهرست را تازه کنید", 404)
+            if body.get("modified_on") != old.get("modified_on"):
+                return api_error("این رکورد در این فاصله عوض شده؛ فهرست را تازه کنید و دوباره ویرایش کنید", 409)
+            data = clean_record(body, old["type"], zone_name)
+            own = managed_row(zone_id, old)
+            if own and (data["name"] != old["name"] or data.get("content") != old.get("content")):
+                return api_error("نام و IP این رکورد دست DDNS است؛ اول آن را از DDNS بردارید", 409)
+            new = cf.patch_raw(token, zone_id, record_id, data)
+        except ValueError as e:
+            return api_error(e)
+        except Exception as e:
+            return api_error(e, 502)
+        if own:  # otherwise the next DDNS check would put the old values back
+            with db.conn() as c:
+                c.execute("UPDATE records SET proxied=?, ttl=? WHERE id=?",
+                          (1 if data.get("proxied") else 0, data["ttl"], own["id"]))
+    labels = (("name", "نام"), ("ttl", "TTL"), ("proxied", "پروکسی"), ("comment", "توضیح"))
+    diff = [f"{fa}: {old.get(k) or '—'} → {data[k] or '—'}" for k, fa in labels
+            if k in data and (old.get(k) or "") != (data[k] or "")]
+    db.add_event("dns_update", f"{old['name']} ({old['type']})", record_value(old), record_value(new),
+                 " · ".join([f"دستی، توسط {user(request)}"] + diff))
+    return {"ok": True}
+
+
+@app.post("/api/dns/{record_id}/delete")
+def dns_delete(request: Request, record_id: str, body: dict = Body(...)):
+    user(request)
+    check_csrf(request, request.headers.get("x-csrf-token", ""))
+    token, zone_id = account_token(body.get("account")), str(body.get("zone_id"))
+    with sync._run_lock:
+        try:
+            old = cf.get_record(token, zone_id, record_id)
+            if old is None:
+                return api_error("این رکورد دیگر در کلودفلر نیست؛ فهرست را تازه کنید", 404)
+            if managed_row(zone_id, old):  # DDNS would just create it again
+                return api_error("این رکورد زیر DDNS است؛ اول آن را از DDNS بردارید", 409)
+            cf.delete_record(token, zone_id, record_id)
+        except Exception as e:
+            return api_error(e, 502)
+    keep = {k: old[k] for k in ("type", "name", "content", "priority", "data", "ttl", "proxied", "comment")
+            if old.get(k) not in (None, "")}
+    db.add_event("dns_delete", f"{old['name']} ({old['type']})", record_value(old), None,
+                 f"دستی، توسط {user(request)} · " + json.dumps(keep, ensure_ascii=False))
+    return {"ok": True}
 
 
 # ---- records -------------------------------------------------------------
@@ -358,7 +521,7 @@ def add_record(request: Request, account_id: int = Form(...), zone: str = Form(.
 @app.post("/records/import")
 def import_records(request: Request, account_id: int = Form(...), zone: str = Form(...),
                    pick: list[str] = Form([]), csrf_token: str = Form("")):
-    """Put existing Cloudflare records under DDNS. pick = "type|name|proxied|ttl"."""
+    """Put existing Cloudflare records under DDNS. pick = "id|type|name|proxied|ttl"."""
     user(request)
     check_csrf(request, csrf_token)
     try:
@@ -370,15 +533,15 @@ def import_records(request: Request, account_id: int = Form(...), zone: str = Fo
     with db.conn() as c:
         for p in pick:
             try:
-                rtype, name, proxied, ttl = p.split("|")
+                cf_id, rtype, name, proxied, ttl = p.split("|")
             except ValueError:
                 continue
             if rtype not in ("A", "AAAA") or not (name == zone_name or name.endswith("." + zone_name)):
                 continue
             cur = c.execute("""INSERT OR IGNORE INTO records(account_id, zone_id, zone_name, name, type, proxied, ttl,
-                               create_missing, created_at) VALUES (?,?,?,?,?,?,?,1,?)""",
+                               create_missing, cf_record_id, created_at) VALUES (?,?,?,?,?,?,?,1,?,?)""",
                             (account_id, zone_id, zone_name, name, rtype, 1 if proxied == "1" else 0,
-                             int(ttl) if ttl.isdigit() else 1, db.now()))
+                             int(ttl) if ttl.isdigit() else 1, cf_id, db.now()))
             if cur.rowcount:
                 added.append(cur.lastrowid)
     if not added:
@@ -416,7 +579,8 @@ def delete_record(request: Request, rid: int, csrf_token: str = Form("")):
 # ---- history -------------------------------------------------------------
 
 KINDS = {"ip_change": ("تغییر IP سرور", "hold"), "updated": ("رکورد به‌روز شد", "idle"),
-         "created": ("رکورد ساخته شد", "idle"), "error": ("خطا", "talk"), "login": ("سیستم", "off")}
+         "created": ("رکورد ساخته شد", "idle"), "dns_create": ("افزودن دستی", "hold"),
+         "dns_update": ("ویرایش دستی", "hold"), "dns_delete": ("حذف دستی", "ring"), "error": ("خطا", "talk"), "login": ("سیستم", "off")}
 
 
 @app.get("/history", response_class=HTMLResponse)

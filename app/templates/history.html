@@ -9,12 +9,12 @@
 </div>
 <div class="card" style="overflow-x:auto">
   {% if rows %}
-  <table class="grid-table"><thead><tr><th>زمان</th><th>نوع</th><th>رکورد</th><th>IP قبلی</th><th>IP جدید</th><th>توضیح</th></tr></thead><tbody>
+  <table class="grid-table"><thead><tr><th>زمان</th><th>نوع</th><th>رکورد</th><th>مقدار قبلی</th><th>مقدار جدید</th><th>توضیح</th></tr></thead><tbody>
   {% for e in rows %}{% set k = kinds.get(e.kind, (e.kind, 'off')) %}
     <tr><td class="muted num" style="white-space:nowrap">{{ e.at|t }}</td>
     <td><span class="chip" style="background:var(--st-{{ k[1] }}-soft);color:var(--st-{{ k[1] }})">{{ k[0] }}</span></td>
-    <td class="ip">{{ e.record or '' }}</td><td class="ip">{{ e.old_ip or '—' }}</td><td class="ip">{{ e.new_ip or '—' }}</td>
-    <td class="{% if e.kind=='error' %}err-text{% else %}muted{% endif %}" style="font-size:.8rem">{{ e.message or '' }}</td></tr>
+    <td class="ip">{{ e.record or '' }}</td><td class="ip val">{{ e.old_ip or '—' }}</td><td class="ip val">{{ e.new_ip or '—' }}</td>
+    <td class="{% if e.kind=='error' %}err-text{% else %}muted{% endif %}" style="font-size:.8rem;max-width:24rem;overflow-wrap:anywhere">{{ e.message or '' }}</td></tr>
   {% endfor %}</tbody></table>
   {% else %}<div class="empty">رویدادی ثبت نشده</div>{% endif %}
 </div>

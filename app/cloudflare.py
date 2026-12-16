@@ -57,7 +57,9 @@ def list_records(token: str, zone_id: str) -> list[dict]:
         while True:
             body = _check(c.get(f"/zones/{zone_id}/dns_records", params={"per_page": 100, "page": page}))
             out += [{"id": r["id"], "name": r["name"], "type": r["type"], "content": r.get("content", ""),
-                     "proxied": bool(r.get("proxied")), "ttl": r.get("ttl", 1)} for r in body["result"]]
+                     "proxied": bool(r.get("proxied")), "ttl": r.get("ttl", 1), "proxiable": bool(r.get("proxiable")),
+                     "priority": r.get("priority"), "data": r.get("data"), "comment": r.get("comment") or "",
+                     "modified_on": r.get("modified_on")} for r in body["result"]]
             info = body.get("result_info") or {}
             if page >= (info.get("total_pages") or 1):
                 return sorted(out, key=lambda r: (r["name"], r["type"]))
@@ -84,6 +86,22 @@ def create_record(token: str, zone_id: str, fqdn: str, rtype: str, ip: str, prox
             "comment": "Mahan DDNS"}
     with _client(token) as c:
         return _check(c.post(f"/zones/{zone_id}/dns_records", json=data))["result"]
+
+
+def create_raw(token: str, zone_id: str, data: dict) -> dict:
+    with _client(token) as c:
+        return _check(c.post(f"/zones/{zone_id}/dns_records", json=data))["result"]
+
+
+def patch_raw(token: str, zone_id: str, record_id: str, data: dict) -> dict:
+    """PATCH keeps every field that is not sent (tags, settings)."""
+    with _client(token) as c:
+        return _check(c.patch(f"/zones/{zone_id}/dns_records/{record_id}", json=data))["result"]
+
+
+def delete_record(token: str, zone_id: str, record_id: str) -> None:
+    with _client(token) as c:
+        _check(c.delete(f"/zones/{zone_id}/dns_records/{record_id}"))
 
 
 def update_record(token: str, zone_id: str, record_id: str, ip: str, proxied: bool, ttl: int) -> dict:
