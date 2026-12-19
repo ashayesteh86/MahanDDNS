@@ -5,8 +5,8 @@
 <div class="page-head"><h1 class="page-title">{{ _("گواهی SSL") }} <span class="muted" style="font-size:.9rem;font-weight:400">Let's Encrypt</span></h1></div>
 
 {% if not accounts %}
-<div class="card"><div class="empty">{{ _("اول یک") }} <a href="/accounts" style="color:var(--accent)">{{ _("توکن کلودفلر") }}</a> {{ _("اضافه کنید.") }}</div></div>
-{% else %}
+<div class="card"><div class="empty">{% if is_admin %}{{ _("اول یک") }} <a href="/accounts" style="color:var(--accent)">{{ _("توکن کلودفلر") }}</a> {{ _("اضافه کنید.") }}{% else %}{{ _("هنوز توکنی نیست؛ مدیر پنل باید آن را اضافه کند.") }}{% endif %}</div></div>
+{% elif can_edit %}
 <div class="card">
   <div class="card-head"><h2 class="card-title">{{ _("گواهی جدید") }}</h2></div>
   <form class="card-body stack" method="post" action="/certs">
@@ -53,16 +53,16 @@
         {% if c.cert_pem %}
         <details class="menu"><summary class="btn btn-sm btn-primary">{{ _("دانلود") }}</summary>
           <div class="menu-pop">
-            <button type="button" class="menu-item" data-pfx="{{ c.id }}" data-name="{{ c.domain_list[0] }}">{{ _("PFX برای ویندوز / IIS…") }}</button>
-            <a class="menu-item" href="/certs/{{ c.id }}/file/zip">{{ _("ZIP (همهٔ فایل‌های PEM)") }}</a>
+            {% if can_edit %}<button type="button" class="menu-item" data-pfx="{{ c.id }}" data-name="{{ c.domain_list[0] }}">{{ _("PFX برای ویندوز / IIS…") }}</button>
+            <a class="menu-item" href="/certs/{{ c.id }}/file/zip">{{ _("ZIP (همهٔ فایل‌های PEM)") }}</a>{% endif %}
             <a class="menu-item ltr" href="/certs/{{ c.id }}/file/fullchain">fullchain.pem</a>
-            <a class="menu-item ltr" href="/certs/{{ c.id }}/file/key">privkey.pem</a>
+            {% if can_edit %}<a class="menu-item ltr" href="/certs/{{ c.id }}/file/key">privkey.pem</a>{% endif %}
             <a class="menu-item ltr" href="/certs/{{ c.id }}/file/cert">cert.pem</a>
             <a class="menu-item ltr" href="/certs/{{ c.id }}/file/chain">chain.pem</a>
           </div>
         </details>
         {% endif %}
-        {% if c.status != 'issuing' %}
+        {% if can_edit and c.status != 'issuing' %}
         <form method="post" action="/certs/{{ c.id }}/renew"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm" data-busy="…">{{ _("تمدید الان") if c.cert_pem else _("تلاش دوباره") }}</button></form>
         <form method="post" action="/certs/{{ c.id }}/toggle"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm">{{ _("خاموش کردن تمدید") if c.auto_renew else _("روشن کردن تمدید") }}</button></form>
         <form method="post" action="/certs/{{ c.id }}/delete" data-confirm="{{ _('گواهی {0} از پنل و پوشهٔ certs حذف شود؟ سرورهایی که آن را نصب کرده‌اند تا تاریخ انقضا کار می‌کنند.', c.domain_list|join(', ')) }}"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm btn-danger">{{ _("حذف") }}</button></form>
@@ -74,7 +74,7 @@
   {% else %}<div class="empty">{{ _("هنوز گواهی‌ای گرفته نشده") }}</div>{% endif %}
 </div>
 
-<form class="card" method="post" action="/settings/certs" style="margin-top:1rem">
+{% if is_admin %}<form class="card" method="post" action="/settings/certs" style="margin-top:1rem">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
   <div class="card-head"><h2 class="card-title">{{ _("تمدید خودکار") }}</h2></div>
   <div class="card-body stack">
@@ -85,7 +85,7 @@
     <p class="hint">{{ _("بررسی هر ساعت انجام می‌شود؛ اگر تمدید نشد، ۶ ساعت بعد دوباره امتحان می‌شود. گواهی تمدیدشده در پوشهٔ certs جایگزین می‌شود، ولی در ویندوز باید PFX جدید را دوباره نصب کنید.") }}</p>
     <div><button class="btn">{{ _("ذخیره") }}</button></div>
   </div>
-</form>
+</form>{% endif %}
 
 <dialog class="dlg" id="pfx-dlg" aria-labelledby="pfx-t">
   <form method="post" id="pfx-form">

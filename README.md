@@ -14,6 +14,8 @@ The panel is available in English and Persian (right-to-left); switch with the b
 
 ![DNS management](docs/screenshots/dns.png)
 
+![Users and roles](docs/screenshots/users.png)
+
 <sub>Screenshots use demo data (example.com).</sub>
 
 ## Features
@@ -28,6 +30,7 @@ The panel is available in English and Persian (right-to-left); switch with the b
 - **History:** IP changes, record updates, certificates and errors
 - **Telegram alerts:** IP changes, certificates, and errors (only when a record newly fails)
 - **Two languages:** English and Persian for every page, message, history entry and Telegram alert
+- **Users and roles:** admin (everything), operator (records, DNS and certificates) and view only (no changes, no private keys); changes are logged with the user name
 - **Security:** password login, CSRF protection and login rate limiting
 
 ## Cloudflare token

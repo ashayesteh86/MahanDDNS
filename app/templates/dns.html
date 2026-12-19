@@ -4,10 +4,10 @@
 <div class="crumbs"><span>{{ _("مدیریت") }}</span><span>›</span><span>{{ _("مدیریت DNS") }}</span></div>
 <div class="page-head"><h1 class="page-title">{{ _("مدیریت DNS") }}</h1>
   {% if accounts %}<button class="btn" id="reload"><svg width="16" height="16"><use href="#i-sync"/></svg>{{ _("تازه‌سازی") }}</button>
-  <button class="btn btn-primary" id="new" disabled>{{ _("رکورد جدید") }}</button>{% endif %}
+  <button class="btn btn-primary" id="new" disabled{% if not can_edit %} style="display:none"{% endif %}>{{ _("رکورد جدید") }}</button>{% endif %}
 </div>
 {% if not accounts %}
-<div class="card"><div class="empty">{{ _("اول یک") }} <a href="/accounts" style="color:var(--accent)">{{ _("توکن کلودفلر") }}</a> {{ _("اضافه کنید.") }}</div></div>
+<div class="card"><div class="empty">{% if is_admin %}{{ _("اول یک") }} <a href="/accounts" style="color:var(--accent)">{{ _("توکن کلودفلر") }}</a> {{ _("اضافه کنید.") }}{% else %}{{ _("هنوز توکنی نیست؛ مدیر پنل باید آن را اضافه کند.") }}{% endif %}</div></div>
 {% else %}
 <div class="flash" id="msg" role="status" hidden></div>
 <div class="card">
@@ -50,7 +50,7 @@
 {% block scripts %}
 {% if accounts %}
 <script>
-const CSRF = "{{ csrf }}", $ = id => document.getElementById(id);
+const CAN_EDIT = {{ can_edit|tojson }}, CSRF = "{{ csrf }}", $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const NEW_TYPES = ["A", "AAAA", "CNAME", "TXT", "MX", "SRV", "CAA", "NS", "PTR"], PROX = ["A", "AAAA", "CNAME"];
 const TTLS = [[1, _("خودکار")], [60, _("۱ دقیقه")], [120, _("۲ دقیقه")], [300, _("۵ دقیقه")], [600, _("۱۰ دقیقه")], [1800, _("۳۰ دقیقه")], [3600, _("۱ ساعت")], [14400, _("۴ ساعت")], [43200, _("۱۲ ساعت")], [86400, _("۱ روز")]];
@@ -105,7 +105,7 @@ function render() {
      <td><span class="ip">${esc(r.name)}</span>${r.managed ? ' <span class="chip" style="background:var(--st-idle-soft);color:var(--st-idle)">DDNS</span>' : ""}${r.comment ? `<div class="muted" style="font-size:.75rem">${esc(r.comment)}</div>` : ""}</td>
      <td><div class="ip clip" title="${esc(r.content)}">${r.type === "MX" ? esc(r.priority) + " " : ""}${esc(r.content)}</div></td>
      <td>${r.proxied ? _("☁️ روشن") : PROX.includes(r.type) ? _("خاموش") : "—"}</td><td class="num">${r.ttl === 1 ? _("خودکار") : esc(r.ttl)}</td>
-     <td><div class="row-actions"><button class="btn btn-sm" data-edit="${esc(r.id)}">${_("ویرایش")}</button><button class="btn btn-sm btn-danger" data-del="${esc(r.id)}">${_("حذف")}</button></div></td></tr>`).join("") + "</tbody></table>";
+     <td>${!CAN_EDIT ? "" : `<div class="row-actions"><button class="btn btn-sm" data-edit="${esc(r.id)}">${_("ویرایش")}</button><button class="btn btn-sm btn-danger" data-del="${esc(r.id)}">${_("حذف")}</button></div>`}</td></tr>`).join("") + "</tbody></table>";
 }
 
 function fields() {

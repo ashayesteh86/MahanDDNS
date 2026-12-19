@@ -71,7 +71,7 @@ def test_switch_and_english_pages():
     with db.conn() as cx:
         cx.execute("""INSERT INTO certificates(account_id, domains, status, last_error, log, created_at)
                       VALUES (1, '["a.example.com"]', 'error', 'تأیید نشد — a: no TXT', '10:00:00 در صف', ?)""", (db.now(),))
-    for path in ("/", "/records", "/dns", "/certs", "/accounts", "/history", "/settings"):
+    for path in ("/", "/records", "/dns", "/certs", "/accounts", "/history", "/settings", "/users"):
         r = c.get(path)
         assert r.status_code == 200 and 'dir="ltr"' in r.text, path
         html = re.sub(r"const I18N = .*", "", r.text).replace(">فارسی<", "")

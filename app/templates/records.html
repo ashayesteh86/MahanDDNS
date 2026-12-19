@@ -3,10 +3,10 @@
 <div class="crumbs"><span>{{ _("مدیریت") }}</span><span>›</span><span>{{ _("رکوردهای DDNS") }}</span></div>
 <div class="page-head">
   <h1 class="page-title">{{ _("رکوردهای DDNS") }}</h1>
-  <form method="post" action="/sync"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="next" value="/records"><button class="btn" data-busy="{{ _('در حال همگام‌سازی…') }}"><svg width="16" height="16"><use href="#i-sync"/></svg>{{ _("همگام‌سازی همه") }}</button></form>
+  {% if can_edit %}  <form method="post" action="/sync"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="next" value="/records"><button class="btn" data-busy="{{ _('در حال همگام‌سازی…') }}"><svg width="16" height="16"><use href="#i-sync"/></svg>{{ _("همگام‌سازی همه") }}</button></form>{% endif %}
 </div>
 
-{% if accounts %}
+{% if accounts and can_edit %}
 <div class="card">
   <div class="card-head"><h2 class="card-title">{{ _("افزودن رکورد") }}</h2></div>
   <form class="card-body" method="post" action="/records" id="add">
@@ -38,8 +38,8 @@
   <div class="hint" style="padding:.5rem 1.25rem 0">{{ _("رکوردهای A و AAAA را می‌توان به DDNS سپرد؛ بعد از افزودن، IP آن‌ها با IP عمومی همین سرور یکی می‌شود.") }}</div>
   <div id="cf-body"><div class="empty">…</div></div>
 </form>
-{% else %}
-<div class="card"><div class="empty">{{ _("اول یک") }} <a href="/accounts" style="color:var(--accent)">{{ _("توکن کلودفلر") }}</a> {{ _("اضافه کنید.") }}</div></div>
+{% elif not accounts %}
+<div class="card"><div class="empty">{% if is_admin %}{{ _("اول یک") }} <a href="/accounts" style="color:var(--accent)">{{ _("توکن کلودفلر") }}</a> {{ _("اضافه کنید.") }}{% else %}{{ _("هنوز توکنی نیست؛ مدیر پنل باید آن را اضافه کند.") }}{% endif %}</div></div>
 {% endif %}
 
 <div class="card" style="margin-top:1rem;overflow-x:auto">
@@ -49,14 +49,14 @@
   {% for r in recs %}{% set st = r.status if r.enabled else 'off' %}
     <tr><td><span class="ip">{{ r.name }}</span><div class="muted" style="font-size:.75rem">{{ r.account_name }}</div></td>
     <td>{{ r.type }}</td><td class="ip">{{ r.last_ip or '—' }}</td>
-    <td><form method="post" action="/records/{{ r.id }}/toggle"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="field" value="proxied"><button class="btn btn-sm" title="{{ _('تغییر پروکسی') }}">{% if r.proxied %}{{ _("☁️ روشن") }}{% else %}{{ _("خاموش") }}{% endif %}</button></form></td>
+    <td>{% if can_edit %}<form method="post" action="/records/{{ r.id }}/toggle"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="field" value="proxied"><button class="btn btn-sm" title="{{ _('تغییر پروکسی') }}">{% if r.proxied %}{{ _("☁️ روشن") }}{% else %}{{ _("خاموش") }}{% endif %}</button></form>{% elif r.proxied %}{{ _("☁️ روشن") }}{% else %}{{ _("خاموش") }}{% endif %}</td>
     <td><span class="chip" style="background:var(--st-{{ STATUS[st][1] }}-soft);color:var(--st-{{ STATUS[st][1] }})">{{ _(STATUS[st][0]) }}</span>{% if r.last_error and st=='error' %}<div class="err-text">{{ _(r.last_error) }}</div>{% endif %}</td>
     <td class="muted num">{{ r.last_sync|t }}</td>
-    <td><div class="row-actions">
+    <td>{% if can_edit %}<div class="row-actions">
       <form method="post" action="/sync"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="record_id" value="{{ r.id }}"><input type="hidden" name="next" value="/records"><button class="btn btn-sm" title="{{ _('همگام‌سازی این رکورد') }}" data-busy="…"><svg width="14" height="14"><use href="#i-sync"/></svg></button></form>
       <form method="post" action="/records/{{ r.id }}/toggle"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="field" value="enabled"><button class="btn btn-sm">{% if r.enabled %}{{ _("توقف") }}{% else %}{{ _("فعال‌سازی") }}{% endif %}</button></form>
       <form method="post" action="/records/{{ r.id }}/delete" data-confirm="{{ _('{0} ({1}) از پنل حذف شود؟ رکورد در کلودفلر باقی می‌ماند.', r.name, r.type) }}"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm btn-danger">{{ _("حذف") }}</button></form>
-    </div></td></tr>
+    </div>{% endif %}</td></tr>
   {% endfor %}</tbody></table>
   {% else %}<div class="empty">{{ _("رکوردی تعریف نشده") }}</div>{% endif %}
 </div>

@@ -3,7 +3,7 @@
 <div class="crumbs"><span>{{ _("مدیریت") }}</span><span>›</span><span>{{ _("تنظیمات") }}</span></div>
 <div class="page-head"><h1 class="page-title">{{ _("تنظیمات") }}</h1></div>
 
-<form class="card" method="post" action="/settings">
+{% if is_admin %}<form class="card" method="post" action="/settings">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
   <div class="card-head"><h2 class="card-title">{{ _("بررسی IP") }}</h2></div>
   <div class="card-body">
@@ -33,7 +33,7 @@
     <button class="btn btn-primary">{{ _("ذخیره تنظیمات") }}</button>
     <button class="btn" formaction="/settings/telegram-test" formnovalidate {% if not s.telegram_token %}disabled title="{{ _('اول توکن ربات را ذخیره کنید') }}"{% endif %}>{{ _("ارسال پیام آزمایشی") }}</button>
   </div>
-</form>
+</form>{% endif %}
 
 <form class="card" method="post" action="/settings/password" style="margin-top:1rem">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">

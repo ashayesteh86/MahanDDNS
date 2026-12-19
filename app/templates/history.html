@@ -2,10 +2,10 @@
 {% block content %}
 <div class="crumbs"><span>{{ _("مدیریت") }}</span><span>›</span><span>{{ _("تاریخچه") }}</span></div>
 <div class="page-head"><h1 class="page-title">{{ _("تاریخچه") }}</h1>
-  <div class="seg">
-    <a href="/history"><button aria-pressed="{{ 'true' if not kind else 'false' }}">{{ _("همه") }}</button></a>
-    {% for k, v in kinds.items() %}<a href="/history?kind={{ k }}"><button aria-pressed="{{ 'true' if kind==k else 'false' }}">{{ _(v[0]) }}</button></a>{% endfor %}
-  </div>
+  <form class="seg" method="get" action="/history">
+    <button aria-pressed="{{ 'true' if not kind else 'false' }}">{{ _("همه") }}</button>
+    {% for k, v in kinds.items() %}<button name="kind" value="{{ k }}" aria-pressed="{{ 'true' if kind==k else 'false' }}">{{ _(v[0]) }}</button>{% endfor %}
+  </form>
 </div>
 <div class="card" style="overflow-x:auto">
   {% if rows %}

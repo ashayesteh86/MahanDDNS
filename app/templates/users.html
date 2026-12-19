@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="crumbs"><span>{{ _("مدیریت") }}</span><span>›</span><span>{{ _("کاربران") }}</span></div>
+<div class="page-head"><h1 class="page-title">{{ _("کاربران") }}</h1></div>
+
+<div class="card">
+  <div class="card-head"><h2 class="card-title">{{ _("کاربر جدید") }}</h2></div>
+  <form class="card-body stack" method="post" action="/users" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="form-grid">
+      <div><label class="label" for="nu">{{ _("نام کاربری") }}</label><input class="input ltr" id="nu" name="username" maxlength="40" autocomplete="off" required></div>
+      <div><label class="label" for="nr">{{ _("سطح دسترسی") }}</label><select class="input" id="nr" name="role">{% for k, v in ROLES.items() %}<option value="{{ k }}" {% if k == 'viewer' %}selected{% endif %}>{{ _(v) }}</option>{% endfor %}</select></div>
+      <div><label class="label" for="np">{{ _("رمز عبور") }}</label><input class="input ltr" id="np" name="password" type="password" minlength="8" autocomplete="new-password" required></div>
+      <div><label class="label" for="np2">{{ _("تکرار رمز") }}</label><input class="input ltr" id="np2" name="password2" type="password" minlength="8" autocomplete="new-password" required></div>
+    </div>
+    <p class="hint">{{ _("مدیر: همه چیز، با کاربران، توکن‌ها و تنظیمات. اپراتور: رکوردها، مدیریت DNS و گواهی‌ها، بدون کاربران، توکن‌ها و تنظیمات. فقط مشاهده: دیدن همهٔ رکوردها و گواهی‌ها، بدون تغییر و بدون دانلود کلید خصوصی.") }}</p>
+    <div><button class="btn btn-primary">{{ _("ساخت کاربر") }}</button></div>
+  </form>
+</div>
+
+<div class="card" style="margin-top:1rem;overflow-x:auto">
+  <div class="card-head"><h2 class="card-title">{{ _("کاربران") }}</h2></div>
+  <table class="grid-table"><thead><tr><th>{{ _("نام کاربری") }}</th><th>{{ _("سطح دسترسی") }}</th><th>{{ _("وضعیت") }}</th><th>{{ _("آخرین ورود") }}</th><th></th></tr></thead><tbody>
+  {% for r in rows %}{% set tone = {'admin': 'hold', 'operator': 'idle'}.get(r.role, 'off') %}
+    <tr><td><span class="ip">{{ r.username }}</span>{% if r.username == user %} <span class="muted">({{ _("شما") }})</span>{% endif %}</td>
+    <td><span class="chip" style="background:var(--st-{{ tone }}-soft);color:var(--st-{{ tone }})">{{ _(ROLES.get(r.role, r.role)) }}</span></td>
+    <td>{% if r.enabled %}{{ _("فعال") }}{% else %}<span class="err-text">{{ _("غیرفعال") }}</span>{% endif %}</td>
+    <td class="muted num">{{ r.last_login|t }}</td>
+    <td>{% if r.username != user %}<div class="row-actions">
+      <button class="btn btn-sm" type="button" data-edit="{{ r.id }}" data-name="{{ r.username }}" data-role="{{ r.role }}" data-on="{{ r.enabled }}">{{ _("ویرایش") }}</button>
+      <form method="post" action="/users/{{ r.id }}/delete" data-confirm="{{ _('کاربر {0} حذف شود؟', r.username) }}"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm btn-danger">{{ _("حذف") }}</button></form>
+    </div>{% endif %}</td></tr>
+  {% endfor %}</tbody></table>
+</div>
+
+<dialog class="dlg" id="dlg" aria-labelledby="dlg-t">
+  <form method="post" id="f" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="card-head"><h2 class="card-title" id="dlg-t">{{ _("ویرایش کاربر") }} <span class="ip" id="f-name"></span></h2></div>
+    <div class="card-body stack">
+      <div class="flash flash-err" id="f-err" role="alert" hidden></div>
+      <div><label class="label" for="f-role">{{ _("سطح دسترسی") }}</label><select class="input" id="f-role" name="role">{% for k, v in ROLES.items() %}<option value="{{ k }}">{{ _(v) }}</option>{% endfor %}</select></div>
+      <div class="form-grid">
+        <div><label class="label" for="f-pw">{{ _("رمز جدید (خالی = بدون تغییر)") }}</label><input class="input ltr" id="f-pw" name="password" type="password" minlength="8" autocomplete="new-password"></div>
+        <div><label class="label" for="f-pw2">{{ _("تکرار رمز") }}</label><input class="input ltr" id="f-pw2" name="password2" type="password" autocomplete="new-password"></div>
+      </div>
+      <label class="check"><input type="checkbox" name="enabled" value="1" id="f-on"> {{ _("حساب فعال است") }}</label>
+    </div>
+    <div class="card-body" style="border-top:1px solid var(--line);display:flex;gap:.5rem">
+      <button class="btn btn-primary">{{ _("ذخیره") }}</button>
+      <button class="btn" type="button" id="f-cancel">{{ _("انصراف") }}</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  document.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => {
+    $("f").action = `/users/${b.dataset.edit}/edit`; $("f-name").textContent = b.dataset.name;
+    $("f-role").value = b.dataset.role; $("f-on").checked = b.dataset.on === "1";
+    $("f-pw").value = $("f-pw2").value = ""; $("f-err").hidden = true; $("dlg").showModal();
+  });
+  $("f").addEventListener("submit", e => {
+    if ($("f-pw").value !== $("f-pw2").value) { e.preventDefault(); $("f-err").textContent = _("دو رمز یکسان نیستند"); $("f-err").hidden = false; }
+  });
+  $("f-cancel").onclick = () => $("dlg").close();
+})();
+</script>
+{% endblock %}

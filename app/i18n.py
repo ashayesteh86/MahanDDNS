@@ -208,6 +208,22 @@ EN = {
     "ارسال نشد: {0}": "Not sent: {0}", "پیام آزمایشی فرستاده شد": "Test message sent", "رمز فعلی اشتباه است": "The current password is wrong",
     "رمز جدید باید حداقل ۸ حرف و هر دو بار یکسان باشد": "The new password needs at least 8 characters and must match both times",
     "رمز عوض شد": "Password changed",
+    # users
+    "کاربران": "Users", "کاربر جدید": "New user", "سطح دسترسی": "Access level", "مدیر": "Admin", "اپراتور": "Operator",
+    "فقط مشاهده": "View only", "ساخت کاربر": "Create user", "آخرین ورود": "Last sign-in", "غیرفعال": "Disabled",
+    "شما": "You", "ویرایش کاربر": "Edit user", "رمز جدید (خالی = بدون تغییر)": "New password (empty = no change)",
+    "حساب فعال است": "Account is enabled", "کاربر {0} حذف شود؟": "Delete the user {0}?",
+    "مدیر: همه چیز، با کاربران، توکن‌ها و تنظیمات. اپراتور: رکوردها، مدیریت DNS و گواهی‌ها، بدون کاربران، توکن‌ها و تنظیمات. فقط مشاهده: دیدن همهٔ رکوردها و گواهی‌ها، بدون تغییر و بدون دانلود کلید خصوصی.":
+        "Admin: everything, including users, tokens and settings. Operator: records, DNS management and certificates, but not "
+        "users, tokens or settings. View only: sees all records and certificates, cannot change anything or download private keys.",
+    "حساب خودتان را از اینجا نمی‌شود تغییر داد": "You cannot change your own account here",
+    "نام کاربری باید ۲ تا ۴۰ حرف انگلیسی، عدد یا . _ - @ باشد": "The username must be 2 to 40 letters, digits or . _ - @",
+    "این نام کاربری قبلاً ساخته شده است": "This username already exists", "کاربر {0} ساخته شد": "User {0} created",
+    "کاربر {0} ذخیره شد": "User {0} saved", "کاربر {0} حذف شد": "User {0} deleted",
+    "کاربر ساخته شد: {0}، توسط {1}": "User created: {0}, by {1}", "کاربر حذف شد": "User deleted", "توسط {0}": "By {0}",
+    "سطح دسترسی: {0} → {1}": "Access level: {0} → {1}", "فعال شد": "Enabled", "غیرفعال شد": "Disabled",
+    "دسترسی ندارید": "No access", "سطح دسترسی شما اجازهٔ این کار را نمی‌دهد": "Your access level does not allow this",
+    "بازگشت به داشبورد": "Back to the dashboard", "هنوز توکنی نیست؛ مدیر پنل باید آن را اضافه کند.": "No token yet; an admin has to add one.",
     # Telegram
     "پیام آزمایشی": "Test message", "گواهی صادر شد": "Certificate issued", "گواهی تمدید شد": "Certificate renewed",
     "گرفتن گواهی نشد": "Certificate request failed", "تا {0}": "Until {0}",

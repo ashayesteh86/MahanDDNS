@@ -16,6 +16,7 @@
   <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h.01M4 12h.01M4 18h.01M8 6h12M8 12h12M8 18h12"/></symbol>
   <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="14" r="4"/><path d="M11 11l8-8M16 6l3 3M14 8l2 2"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="10.5" width="14" height="9.5" rx="1.8"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3M12 14.5v2"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8.5" r="3.5"/><path d="M3 19.500c.5-3.500 2.800-5.500 6-5.500s5.500 2 6 5.500M16 5.500a3.500 3.500 0 0 1 0 6M18 14.500c1.700.8 2.700 2.600 3 5"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></symbol>
   <symbol id="i-sync" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/></symbol>
@@ -34,7 +35,8 @@
       <a href="/records" {% if active=='records' %}aria-current="page"{% endif %}><svg><use href="#i-globe"/></svg><span>{{ _("رکوردهای DDNS") }}</span></a>
       <a href="/dns" {% if active=='dns' %}aria-current="page"{% endif %}><svg><use href="#i-list"/></svg><span>{{ _("مدیریت DNS") }}</span></a>
       <a href="/certs" {% if active=='certs' %}aria-current="page"{% endif %}><svg><use href="#i-lock"/></svg><span>{{ _("گواهی SSL") }}</span></a>
-      <a href="/accounts" {% if active=='accounts' %}aria-current="page"{% endif %}><svg><use href="#i-key"/></svg><span>{{ _("توکن‌های کلودفلر") }}</span></a>
+      {% if is_admin %}<a href="/accounts" {% if active=='accounts' %}aria-current="page"{% endif %}><svg><use href="#i-key"/></svg><span>{{ _("توکن‌های کلودفلر") }}</span></a>
+      <a href="/users" {% if active=='users' %}aria-current="page"{% endif %}><svg><use href="#i-users"/></svg><span>{{ _("کاربران") }}</span></a>{% endif %}
       <a href="/history" {% if active=='history' %}aria-current="page"{% endif %}><svg><use href="#i-clock"/></svg><span>{{ _("تاریخچه") }}</span></a>
       <a href="/settings" {% if active=='settings' %}aria-current="page"{% endif %}><svg><use href="#i-gear"/></svg><span>{{ _("تنظیمات") }}</span></a>
     </nav>
@@ -47,7 +49,7 @@
       <div class="app-spacer"></div>
       <a class="app-pill lang-switch" href="/lang/{{ 'fa' if lang == 'en' else 'en' }}?next={{ request.url.path|urlencode }}" lang="{{ 'fa' if lang == 'en' else 'en' }}">{{ 'فارسی' if lang == 'en' else 'English' }}</a>
       <button class="icon-btn icon-btn-outline" id="theme" aria-label="{{ _('تغییر پوسته') }}" title="{{ _('روشن / تیره') }}"><svg width="18" height="18"><use href="#i-moon"/></svg></button>
-      <span class="app-pill">{{ user }}</span>
+      <span class="app-pill" title="{{ _(ROLES.get(role, '')) }}">{{ user }}</span>
       <form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="icon-btn icon-btn-outline" aria-label="{{ _('خروج') }}" title="{{ _('خروج') }}"><svg width="18" height="18"><use href="#i-out"/></svg></button></form>
     </header>
     <div class="app-content">

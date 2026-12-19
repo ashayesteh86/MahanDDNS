@@ -20,7 +20,9 @@ _lock = threading.RLock()
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users (
-  id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, created_at TEXT NOT NULL);
+  id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, created_at TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'viewer', enabled INTEGER NOT NULL DEFAULT 1,
+  session_no INTEGER NOT NULL DEFAULT 0, last_login TEXT);
 CREATE TABLE IF NOT EXISTS accounts (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, token_enc TEXT NOT NULL, created_at TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT '', checked_at TEXT);
@@ -92,6 +94,12 @@ def init() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with conn() as c:
         c.executescript(SCHEMA)
+        if "role" not in {r["name"] for r in c.execute("PRAGMA table_info(users)")}:  # before 1.5.0 everyone was an admin
+            c.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'viewer'")
+            c.execute("ALTER TABLE users ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1")
+            c.execute("ALTER TABLE users ADD COLUMN session_no INTEGER NOT NULL DEFAULT 0")
+            c.execute("ALTER TABLE users ADD COLUMN last_login TEXT")
+            c.execute("UPDATE users SET role='admin'")
         for k, v in DEFAULTS.items():
             c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", (k, v))
 

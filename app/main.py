@@ -22,7 +22,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from . import cloudflare as cf
 from . import acme_le, db, i18n, sync
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 BASE = Path(__file__).parent
 TZ = ZoneInfo(os.environ.get("TZ", "Asia/Dubai"))
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -97,11 +97,36 @@ if not has_users():
     logging.getLogger("ddns").warning("No admin yet. First-run setup code: %s", setup_code())
 
 
-def user(request: Request) -> str:
-    u = request.session.get("user")
-    if not u:
+ROLES = {"admin": "مدیر", "operator": "اپراتور", "viewer": "فقط مشاهده"}
+RANK = {"viewer": 0, "operator": 1, "admin": 2}
+
+
+class NoAccess(Exception):
+    pass
+
+
+@app.exception_handler(NoAccess)
+async def _no_access(request: Request, exc: NoAccess):
+    if request.url.path.startswith("/api/"):
+        return api_error(request, "سطح دسترسی شما اجازهٔ این کار را نمی‌دهد", 403)
+    r = page(request, "noaccess.html")
+    r.status_code = 403
+    return r
+
+
+def user(request: Request, need: str = "") -> str:
+    """The signed-in user's name. Every route calls this: reading needs a viewer, anything that changes something needs
+    an operator, unless the route names another role. The database is asked each time, so a disabled user, a new role
+    or a new password counts at once."""
+    with db.conn() as c:
+        row = c.execute("SELECT username, role, session_no FROM users WHERE username=? AND enabled=1",
+                        (request.session.get("user") or "",)).fetchone()
+    if not row or row["session_no"] != request.session.get("no", 0):
         raise NeedLogin()
-    return u
+    request.state.role = row["role"]
+    if RANK.get(row["role"], -1) < RANK[need or ("viewer" if request.method in ("GET", "HEAD") else "operator")]:
+        raise NoAccess()
+    return row["username"]
 
 
 def csrf(request: Request) -> str:
@@ -126,6 +151,8 @@ def page(request: Request, name: str, **ctx) -> HTMLResponse:
     lang = lang_of(request)
     ctx.update(lang=lang, _=lambda text, *args: i18n.tr(text, lang, *args), _log=lambda text: i18n.tr_log(text, lang),
                catalog=i18n.EN if lang == "en" else {})
+    role = getattr(request.state, "role", "")
+    ctx.update(role=role, can_edit=RANK.get(role, -1) >= RANK["operator"], is_admin=role == "admin", ROLES=ROLES)
     ctx.update(request=request, csrf=csrf(request), user=request.session.get("user"),
                flash=request.session.pop("flash", None), active=ctx.get("active", ""))
     if ctx["flash"]:
@@ -181,20 +208,24 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
             flash(request, "رمز باید حداقل ۸ حرف و هر دو بار یکسان باشد", "err")
             return back("/login")
         with db.conn() as c:
-            c.execute("INSERT INTO users(username, password, created_at) VALUES (?,?,?)",
+            c.execute("INSERT INTO users(username, password, created_at, role) VALUES (?,?,?,'admin')",
                       (username, db.hash_password(password), db.now()))
         db.add_event("login", None, None, None, f"کاربر مدیر {username} ساخته شد")
         (db.DATA_DIR / "setup-code.txt").unlink(missing_ok=True)
     else:
         with db.conn() as c:
-            row = c.execute("SELECT password FROM users WHERE username=?", (username,)).fetchone()
+            row = c.execute("SELECT * FROM users WHERE username=? COLLATE NOCASE AND enabled=1", (username,)).fetchone()
         if not row or not db.check_password(password, row["password"]):
             _fails[ip] = recent + [time.time()]
             flash(request, "نام کاربری یا رمز اشتباه است", "err")
             return back("/login")
+        username = row["username"]
     _fails.pop(ip, None)
+    with db.conn() as c:
+        c.execute("UPDATE users SET last_login=? WHERE username=?", (db.now(), username))
+        no = c.execute("SELECT session_no FROM users WHERE username=?", (username,)).fetchone()[0]
     request.session.clear()
-    request.session["user"] = username
+    request.session.update(user=username, no=no)
     return back("/")
 
 
@@ -249,7 +280,7 @@ def sync_now(request: Request, csrf_token: str = Form(""), record_id: int | None
 
 @app.get("/accounts", response_class=HTMLResponse)
 def accounts(request: Request):
-    user(request)
+    user(request, "admin")
     with db.conn() as c:
         rows = c.execute("""SELECT a.*, (SELECT COUNT(*) FROM records r WHERE r.account_id=a.id) AS n
                             FROM accounts a ORDER BY a.id""").fetchall()
@@ -258,7 +289,7 @@ def accounts(request: Request):
 
 @app.post("/accounts")
 def add_account(request: Request, name: str = Form(...), token: str = Form(...), csrf_token: str = Form("")):
-    user(request)
+    user(request, "admin")
     check_csrf(request, csrf_token)
     token = token.strip()
     try:
@@ -276,7 +307,7 @@ def add_account(request: Request, name: str = Form(...), token: str = Form(...),
 
 @app.post("/accounts/{acc_id}/test")
 def test_account(request: Request, acc_id: int, csrf_token: str = Form("")):
-    user(request)
+    user(request, "admin")
     check_csrf(request, csrf_token)
     with db.conn() as c:
         row = c.execute("SELECT token_enc FROM accounts WHERE id=?", (acc_id,)).fetchone()
@@ -295,7 +326,7 @@ def test_account(request: Request, acc_id: int, csrf_token: str = Form("")):
 
 @app.post("/accounts/{acc_id}/delete")
 def delete_account(request: Request, acc_id: int, csrf_token: str = Form("")):
-    user(request)
+    user(request, "admin")
     check_csrf(request, csrf_token)
     with db.conn() as c:
         c.execute("DELETE FROM accounts WHERE id=?", (acc_id,))
@@ -617,7 +648,7 @@ CERT_FILES = {"fullchain": ("-fullchain.pem",), "cert": ("-cert.pem",), "chain":
 
 @app.get("/certs/{cid}/file/{kind}")
 def cert_file(request: Request, cid: int, kind: str):
-    user(request)
+    user(request, "operator" if kind in ("key", "zip") else "viewer")  # these two hold the private key
     r = cert_row(cid)
     if kind not in CERT_FILES or not r["cert_pem"]:
         raise HTTPException(404)
@@ -644,7 +675,7 @@ def cert_pfx(request: Request, cid: int, password: str = Form(...), legacy: str 
 @app.post("/settings/certs")
 def save_cert_settings(request: Request, renew_days: int = Form(30), notify_cert: str = Form(""),
                        csrf_token: str = Form("")):
-    user(request)
+    user(request, "admin")
     check_csrf(request, csrf_token)
     db.set_settings({"renew_days": max(7, min(renew_days, 60)), "notify_cert": "1" if notify_cert else "0"})
     acme_le._wake.set()
@@ -763,7 +794,7 @@ def delete_record(request: Request, rid: int, csrf_token: str = Form("")):
 KINDS = {"ip_change": ("تغییر IP سرور", "hold"), "updated": ("رکورد به‌روز شد", "idle"),
          "created": ("رکورد ساخته شد", "idle"), "dns_create": ("افزودن دستی", "hold"),
          "dns_update": ("ویرایش دستی", "hold"), "dns_delete": ("حذف دستی", "ring"), "cert_issued": ("گواهی SSL", "idle"), "cert_error": ("خطای گواهی", "talk"),
-         "cert_delete": ("حذف گواهی", "ring"), "error": ("خطا", "talk"), "login": ("سیستم", "off")}
+         "cert_delete": ("حذف گواهی", "ring"), "user": ("کاربران", "hold"), "error": ("خطا", "talk"), "login": ("سیستم", "off")}
 
 
 @app.get("/history", response_class=HTMLResponse)
@@ -781,7 +812,7 @@ def history(request: Request, kind: str = ""):
 
 @app.get("/settings", response_class=HTMLResponse)
 def settings(request: Request):
-    user(request)
+    user(request, "viewer")
     return page(request, "settings.html", active="settings", s=db.get_settings())
 
 
@@ -790,7 +821,7 @@ def save_settings(request: Request, interval: int = Form(300), verify_interval: 
                   server_name: str = Form(""), lang: str = Form(""), ipv4_enabled: str = Form(""), ipv6_enabled: str = Form(""),
                   telegram_token: str = Form(""), telegram_chat: str = Form(""), notify_change: str = Form(""),
                   notify_error: str = Form(""), csrf_token: str = Form("")):
-    user(request)
+    user(request, "admin")
     check_csrf(request, csrf_token)
     vals = {"interval": max(60, min(interval, 86400)), "verify_interval": max(300, min(verify_interval, 86400 * 7)),
             "server_name": server_name.strip()[:60], "ipv4_enabled": "1" if ipv4_enabled else "0",
@@ -810,7 +841,7 @@ def save_settings(request: Request, interval: int = Form(300), verify_interval: 
 
 @app.post("/settings/telegram-test")
 def telegram_test(request: Request, csrf_token: str = Form("")):
-    user(request)
+    user(request, "admin")
     check_csrf(request, csrf_token)
     err = sync.telegram("✅ Mahan DDNS — " + i18n.tr("پیام آزمایشی", db.get_setting("lang")))
     flash(request, f"ارسال نشد: {err}" if err else "پیام آزمایشی فرستاده شد", "err" if err else "ok")
@@ -820,7 +851,7 @@ def telegram_test(request: Request, csrf_token: str = Form("")):
 @app.post("/settings/password")
 def change_password(request: Request, current: str = Form(...), new: str = Form(...), new2: str = Form(...),
                     csrf_token: str = Form("")):
-    u = user(request)
+    u = user(request, "viewer")
     check_csrf(request, csrf_token)
     with db.conn() as c:
         row = c.execute("SELECT password FROM users WHERE username=?", (u,)).fetchone()
@@ -829,9 +860,111 @@ def change_password(request: Request, current: str = Form(...), new: str = Form(
         elif len(new) < 8 or new != new2:
             flash(request, "رمز جدید باید حداقل ۸ حرف و هر دو بار یکسان باشد", "err")
         else:
-            c.execute("UPDATE users SET password=? WHERE username=?", (db.hash_password(new), u))
+            c.execute("UPDATE users SET password=?, session_no=session_no+1 WHERE username=?", (db.hash_password(new), u))
+            # other browsers of this user are signed out, this one stays
+            request.session["no"] = c.execute("SELECT session_no FROM users WHERE username=?", (u,)).fetchone()[0]
             flash(request, "رمز عوض شد")
     return back("/settings")
+
+
+# ---- users ---------------------------------------------------------------
+
+@app.get("/users", response_class=HTMLResponse)
+def users_page(request: Request):
+    user(request, "admin")
+    with db.conn() as c:
+        rows = c.execute("SELECT id, username, role, enabled, created_at, last_login FROM users "
+                         "ORDER BY username COLLATE NOCASE").fetchall()
+    return page(request, "users.html", active="users", rows=rows)
+
+
+@app.post("/users")
+def add_user(request: Request, username: str = Form(...), password: str = Form(...), password2: str = Form(...),
+             role: str = Form(...), csrf_token: str = Form("")):
+    me = user(request, "admin")
+    check_csrf(request, csrf_token)
+    username = username.strip()
+    if role not in ROLES:
+        raise HTTPException(400)
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._@-]{1,39}", username):
+        flash(request, "نام کاربری باید ۲ تا ۴۰ حرف انگلیسی، عدد یا . _ - @ باشد", "err")
+        return back("/users")
+    if len(password) < 8 or password != password2:
+        flash(request, "رمز باید حداقل ۸ حرف و هر دو بار یکسان باشد", "err")
+        return back("/users")
+    with db.conn() as c:
+        if c.execute("SELECT 1 FROM users WHERE username=? COLLATE NOCASE", (username,)).fetchone():
+            flash(request, "این نام کاربری قبلاً ساخته شده است", "err")
+            return back("/users")
+        # a deleted name may come back: an old browser session of it must not work again
+        no = secrets.randbelow(2**31) + 1
+        c.execute("INSERT INTO users(username, password, created_at, role, session_no) VALUES (?,?,?,?,?)",
+                  (username, db.hash_password(password), db.now(), role, no))
+    db.add_event("user", username, None, None, f"کاربر ساخته شد: {ROLES[role]}، توسط {me}")
+    flash(request, f"کاربر {username} ساخته شد")
+    return back("/users")
+
+
+def other_user(c, uid: int, me: str):
+    """The user an admin acts on. Never themself: so one working admin always remains, the one who is signed in."""
+    row = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+    if not row:
+        raise HTTPException(404)
+    return None if row["username"] == me else row
+
+
+SELF = "حساب خودتان را از اینجا نمی‌شود تغییر داد"
+
+
+@app.post("/users/{uid}/edit")
+def edit_user(request: Request, uid: int, role: str = Form(...), enabled: str = Form(""), password: str = Form(""),
+              password2: str = Form(""), csrf_token: str = Form("")):
+    me = user(request, "admin")
+    check_csrf(request, csrf_token)
+    if role not in ROLES:
+        raise HTTPException(400)
+    if password and (len(password) < 8 or password != password2):
+        flash(request, "رمز باید حداقل ۸ حرف و هر دو بار یکسان باشد", "err")
+        return back("/users")
+    on = 1 if enabled else 0
+    with db.conn() as c:
+        row = other_user(c, uid, me)
+        if row:
+            c.execute("UPDATE users SET role=?, enabled=? WHERE id=?", (role, on, uid))
+            if password:
+                c.execute("UPDATE users SET password=? WHERE id=?", (db.hash_password(password), uid))
+            if password or not on:  # sign the user out everywhere
+                c.execute("UPDATE users SET session_no=session_no+1 WHERE id=?", (uid,))
+    if not row:
+        flash(request, SELF, "err")
+        return back("/users")
+    diff = []
+    if role != row["role"]:
+        diff.append(f"سطح دسترسی: {ROLES.get(row['role'], row['role'])} → {ROLES[role]}")
+    if on != row["enabled"]:
+        diff.append("فعال شد" if on else "غیرفعال شد")
+    if password:
+        diff.append("رمز عوض شد")
+    if diff:
+        db.add_event("user", row["username"], None, None, " · ".join(diff + [f"توسط {me}"]))
+    flash(request, f"کاربر {row['username']} ذخیره شد")
+    return back("/users")
+
+
+@app.post("/users/{uid}/delete")
+def delete_user(request: Request, uid: int, csrf_token: str = Form("")):
+    me = user(request, "admin")
+    check_csrf(request, csrf_token)
+    with db.conn() as c:
+        row = other_user(c, uid, me)
+        if row:
+            c.execute("DELETE FROM users WHERE id=?", (uid,))
+    if not row:
+        flash(request, SELF, "err")
+        return back("/users")
+    db.add_event("user", row["username"], None, None, f"کاربر حذف شد · توسط {me}")
+    flash(request, f"کاربر {row['username']} حذف شد")
+    return back("/users")
 
 
 @app.get("/healthz")
