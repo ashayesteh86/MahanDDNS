@@ -1,6 +1,16 @@
 # Mahan DDNS
 
-پنل و سرویس فارسی که IP عمومی سرور (IPv4 و IPv6) را هر چند دقیقه بررسی می‌کند و رکوردهای A و AAAA را از طریق API کلودفلر به‌روز نگه می‌دارد.
+پنل و سرویس فارسی که IP عمومی سرور (IPv4 و IPv6) را هر چند دقیقه بررسی می‌کند و رکوردهای A و AAAA را از طریق API کلودفلر به‌روز نگه می‌دارد. همهٔ رکوردهای DNS را هم مدیریت می‌کند و گواهی SSL رایگان Let's Encrypt را فقط با رکورد DNS می‌گیرد (با خروجی PFX برای ویندوز).
+
+![داشبورد](docs/screenshots/dashboard.png)
+
+| گواهی SSL (Let's Encrypt) | ساخت PFX برای ویندوز |
+|---|---|
+| ![گواهی SSL](docs/screenshots/certs.png) | ![PFX](docs/screenshots/pfx.png) |
+
+![مدیریت DNS](docs/screenshots/dns.png)
+
+<sub>عکس‌ها با داده‌های نمایشی (example.com) گرفته شده‌اند.</sub>
 
 ## امکانات
 
