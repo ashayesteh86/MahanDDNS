@@ -22,7 +22,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from . import cloudflare as cf
 from . import acme_le, db, i18n, sync
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 BASE = Path(__file__).parent
 TZ = ZoneInfo(os.environ.get("TZ", "Asia/Dubai"))
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -119,14 +119,28 @@ def user(request: Request, need: str = "") -> str:
     an operator, unless the route names another role. The database is asked each time, so a disabled user, a new role
     or a new password counts at once."""
     with db.conn() as c:
-        row = c.execute("SELECT username, role, session_no FROM users WHERE username=? AND enabled=1",
+        row = c.execute("SELECT username, role, session_no, zones FROM users WHERE username=? AND enabled=1",
                         (request.session.get("user") or "",)).fetchone()
     if not row or row["session_no"] != request.session.get("no", 0):
         raise NeedLogin()
     request.state.role = row["role"]
+    limited = row["zones"] is not None and row["role"] != "admin"
+    request.state.zones = set(row["zones"].split()) if limited else None
     if RANK.get(row["role"], -1) < RANK[need or ("viewer" if request.method in ("GET", "HEAD") else "operator")]:
         raise NoAccess()
     return row["username"]
+
+
+def scope(request: Request) -> set[str] | None:
+    """The zones this user may touch; None = all. Only valid after user()."""
+    return request.state.zones
+
+
+def sees(request: Request, zones: str | None) -> bool:
+    """May this user see something that belongs to these zones (names joined by spaces)? Unknown zones: only when
+    the user is not limited."""
+    allowed = scope(request)
+    return allowed is None or (bool(zones) and set(zones.lower().split()) <= allowed)
 
 
 def csrf(request: Request) -> str:
@@ -152,7 +166,8 @@ def page(request: Request, name: str, **ctx) -> HTMLResponse:
     ctx.update(lang=lang, _=lambda text, *args: i18n.tr(text, lang, *args), _log=lambda text: i18n.tr_log(text, lang),
                catalog=i18n.EN if lang == "en" else {})
     role = getattr(request.state, "role", "")
-    ctx.update(role=role, can_edit=RANK.get(role, -1) >= RANK["operator"], is_admin=role == "admin", ROLES=ROLES)
+    ctx.update(role=role, can_edit=RANK.get(role, -1) >= RANK["operator"], is_admin=role == "admin", ROLES=ROLES,
+               my_zones=sorted(getattr(request.state, "zones", None) or []))
     ctx.update(request=request, csrf=csrf(request), user=request.session.get("user"),
                flash=request.session.pop("flash", None), active=ctx.get("active", ""))
     if ctx["flash"]:
@@ -238,20 +253,35 @@ def logout(request: Request, csrf_token: str = Form("")):
 
 # ---- dashboard -----------------------------------------------------------
 
-def load_records():
+def load_records(request: Request):
     with db.conn() as c:
-        return c.execute("""SELECT r.*, a.name AS account_name FROM records r JOIN accounts a ON a.id=r.account_id
+        rows = c.execute("""SELECT r.*, a.name AS account_name FROM records r JOIN accounts a ON a.id=r.account_id
                             ORDER BY r.zone_name, r.name, r.type""").fetchall()
+    return [r for r in rows if sees(request, r["zone_name"])]
+
+
+def load_events(request: Request, kinds: tuple, limit: int) -> list:
+    """The newest events this user may see. The server's own IP is no secret of a domain."""
+    with db.conn() as c:
+        rows = c.execute(f"SELECT * FROM events WHERE kind IN ({','.join('?' * len(kinds))}) ORDER BY id DESC", kinds).fetchall()
+    return [r for r in rows if r["kind"] == "ip_change" or sees(request, r["zone"])][:limit]
+
+
+def own_record(request: Request, rid: int):
+    with db.conn() as c:
+        row = c.execute("SELECT * FROM records WHERE id=?", (rid,)).fetchone()
+    if not row or not sees(request, row["zone_name"]):
+        raise HTTPException(404)
+    return row
 
 
 @app.get("/", response_class=HTMLResponse)
 def dashboard(request: Request):
     user(request)
     s = db.get_settings()
-    recs = load_records()
+    recs = load_records(request)
+    events = load_events(request, ("ip_change", "updated", "created", "error"), 8)
     with db.conn() as c:
-        events = c.execute("SELECT * FROM events WHERE kind IN ('ip_change','updated','created','error') "
-                           "ORDER BY id DESC LIMIT 8").fetchall()
         n_accounts = c.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
     counts = {"ok": 0, "error": 0, "other": 0}
     for r in recs:
@@ -266,12 +296,11 @@ def sync_now(request: Request, csrf_token: str = Form(""), record_id: int | None
              next: str = Form("/")):
     user(request)
     check_csrf(request, csrf_token)
-    res = sync.run_once(only_record=record_id, force=True)
+    res = sync.run_once(only_record=record_id, force=True, zones=scope(request))
     parts = [f"IPv4: {res['ipv4'] or '—'}", f"IPv6: {res['ipv6'] or '—'}", f"{res['checked']} رکورد بررسی شد"]
     if res["changes"]:
         parts.append(f"{len(res['changes'])} تغییر")
-    with db.conn() as c:
-        bad = c.execute("SELECT COUNT(*) FROM records WHERE enabled=1 AND status='error'").fetchone()[0]
+    bad = sum(1 for r in load_records(request) if r["enabled"] and r["status"] == "error")
     flash(request, " · ".join(parts) + (f" · {bad} خطا" if bad else ""), "err" if bad else "ok")
     return back(next if next.startswith("/") else "/")
 
@@ -343,7 +372,7 @@ def api_zones(request: Request, account: int):
     if not row:
         raise HTTPException(404)
     try:
-        return {"zones": cf.list_zones(db.decrypt(row["token_enc"]))}
+        return {"zones": [z for z in cf.list_zones(db.decrypt(row["token_enc"])) if sees(request, z["name"])]}
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=502)
 
@@ -365,7 +394,11 @@ def api_records(request: Request, account: int, zone_id: str):
     if not row:
         raise HTTPException(404)
     try:
+        if scope(request) is not None:
+            find_zone(request, db.decrypt(row["token_enc"]), zone_id)
         recs = cf.list_records(db.decrypt(row["token_enc"]), zone_id)
+    except ZoneError as e:
+        return api_error(request, e, 403)
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=502)
     for r in recs:
@@ -445,11 +478,23 @@ def api_error(request: Request, msg, status: int = 400) -> JSONResponse:
     return JSONResponse({"error": i18n.tr(msg, lang_of(request))}, status_code=status)
 
 
-def find_zone(token: str, zone_id: str) -> str:
+class ZoneError(ValueError):
+    pass
+
+
+def find_zone(request: Request, token: str, zone_id: str) -> str:
+    """The zone's name, after checking that the token and this user may use it."""
     for z in cf.list_zones(token):
         if z["id"] == zone_id:
+            if not sees(request, z["name"]):
+                raise ZoneError("این دامنه در دسترس شما نیست")
             return z["name"]
-    raise ValueError("این دامنه در دسترس توکن نیست")
+    raise ZoneError("این دامنه در دسترس توکن نیست")
+
+
+def check_record_id(record_id: str) -> None:
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", record_id):  # it becomes part of the Cloudflare address
+        raise HTTPException(404)
 
 
 @app.post("/api/dns")
@@ -461,24 +506,27 @@ def dns_create(request: Request, body: dict = Body(...)):
     try:
         if not rtype.isalnum():
             raise ValueError("نوع رکورد را انتخاب کنید")
-        data = clean_record(body, rtype, find_zone(token, zone_id))
+        zone_name = find_zone(request, token, zone_id)
+        data = clean_record(body, rtype, zone_name)
         new = cf.create_raw(token, zone_id, data)
     except ValueError as e:
         return api_error(request, e)
     except Exception as e:
         return api_error(request, e, 502)
-    db.add_event("dns_create", f"{data['name']} ({rtype})", None, record_value(new), f"دستی، توسط {user(request)}")
+    db.add_event("dns_create", f"{data['name']} ({rtype})", None, record_value(new), f"دستی، توسط {user(request)}",
+                 zone=zone_name)
     return {"ok": True}
 
 
 @app.post("/api/dns/{record_id}")
 def dns_update(request: Request, record_id: str, body: dict = Body(...)):
     user(request)
+    check_record_id(record_id)
     check_csrf(request, request.headers.get("x-csrf-token", ""))
     token, zone_id = account_token(body.get("account")), str(body.get("zone_id"))
     with sync._run_lock:  # the DDNS loop must not write the same record half-way through
         try:
-            zone_name = find_zone(token, zone_id)
+            zone_name = find_zone(request, token, zone_id)
             old = cf.get_record(token, zone_id, record_id)
             if old is None:
                 return api_error(request, "این رکورد دیگر در کلودفلر نیست؛ فهرست را تازه کنید", 404)
@@ -501,29 +549,33 @@ def dns_update(request: Request, record_id: str, body: dict = Body(...)):
     diff = [f"{fa}: {old.get(k) or '—'} → {data[k] or '—'}" for k, fa in labels
             if k in data and (old.get(k) or "") != (data[k] or "")]
     db.add_event("dns_update", f"{old['name']} ({old['type']})", record_value(old), record_value(new),
-                 " · ".join([f"دستی، توسط {user(request)}"] + diff))
+                 " · ".join([f"دستی، توسط {user(request)}"] + diff), zone=zone_name)
     return {"ok": True}
 
 
 @app.post("/api/dns/{record_id}/delete")
 def dns_delete(request: Request, record_id: str, body: dict = Body(...)):
     user(request)
+    check_record_id(record_id)
     check_csrf(request, request.headers.get("x-csrf-token", ""))
     token, zone_id = account_token(body.get("account")), str(body.get("zone_id"))
     with sync._run_lock:
         try:
+            zone_name = find_zone(request, token, zone_id)
             old = cf.get_record(token, zone_id, record_id)
             if old is None:
                 return api_error(request, "این رکورد دیگر در کلودفلر نیست؛ فهرست را تازه کنید", 404)
             if managed_row(zone_id, old):  # DDNS would just create it again
                 return api_error(request, "این رکورد زیر DDNS است؛ اول آن را از DDNS بردارید", 409)
             cf.delete_record(token, zone_id, record_id)
+        except ValueError as e:
+            return api_error(request, e)
         except Exception as e:
             return api_error(request, e, 502)
     keep = {k: old[k] for k in ("type", "name", "content", "priority", "data", "ttl", "proxied", "comment")
             if old.get(k) not in (None, "")}
     db.add_event("dns_delete", f"{old['name']} ({old['type']})", record_value(old), None,
-                 f"دستی، توسط {user(request)} · " + json.dumps(keep, ensure_ascii=False))
+                 f"دستی، توسط {user(request)} · " + json.dumps(keep, ensure_ascii=False), zone=zone_name)
     return {"ok": True}
 
 
@@ -540,10 +592,10 @@ def queue_cert(cid: int, by: str) -> None:
     acme_le.start(cid, by)
 
 
-def cert_row(cid: int):
+def cert_row(request: Request, cid: int):
     with db.conn() as c:
         row = c.execute("SELECT * FROM certificates WHERE id=?", (cid,)).fetchone()
-    if not row:
+    if not row or not sees(request, row["zones"]):
         raise HTTPException(404)
     return row
 
@@ -556,8 +608,12 @@ def certs_page(request: Request):
         rows = c.execute("""SELECT c.*, a.name AS account_name FROM certificates c
                             LEFT JOIN accounts a ON a.id=c.account_id ORDER BY c.id DESC""").fetchall()
     items = [dict(r, domain_list=json.loads(r["domains"]), days=acme_le.days_left(r),
-                  folder=str(acme_le.cert_dir(r)).replace(str(db.DATA_DIR), "data", 1)) for r in rows]
-    return page(request, "certs.html", active="certs", accounts=accs, certs=items, s=db.get_settings(),
+                  folder=str(acme_le.cert_dir(r)).replace(str(db.DATA_DIR), "data", 1)) for r in rows
+             if sees(request, r["zones"])]
+    s = db.get_settings()
+    if scope(request) is not None:
+        s["acme_email"] = ""  # shared by the whole panel, not this user's to see or change
+    return page(request, "certs.html", active="certs", accounts=accs, certs=items, s=s,
                 key_types=acme_le.KEY_TYPES, CERT_STATUS=CERT_STATUS,
                 busy=any(r["status"] == "issuing" for r in rows))
 
@@ -565,7 +621,7 @@ def certs_page(request: Request):
 @app.get("/api/certs/{cid}")
 def cert_status(request: Request, cid: int):
     user(request)
-    r = cert_row(cid)
+    r = cert_row(request, cid)
     return {"status": r["status"], "log": i18n.tr_log(r["log"], lang_of(request)),
             "error": i18n.tr(r["last_error"], lang_of(request))}
 
@@ -587,12 +643,25 @@ def add_cert(request: Request, account_id: int = Form(...), domains: str = Form(
     if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         flash(request, "ایمیل درست نیست", "err")
         return back("/certs")
-    account_token(account_id)  # 404 when the token is gone
-    db.set_settings({"acme_email": email})
+    token = account_token(account_id)  # 404 when the token is gone
+    zones = None  # filled in by the order itself
+    if scope(request) is None:
+        db.set_settings({"acme_email": email})
+    else:
+        try:
+            all_zones = cf.list_zones(token)
+        except Exception as e:
+            flash(request, f"خطا: {e}", "err")
+            return back("/certs")
+        bad = [n for n in names if not sees(request, (acme_le.zone_for(n, all_zones) or {}).get("name"))]
+        if bad:
+            flash(request, f"این دامنه‌ها در دسترس شما نیست: {', '.join(bad)}", "err")
+            return back("/certs")
+        zones = acme_le.zones_of(names, all_zones)
     with db.conn() as c:
-        cur = c.execute("""INSERT INTO certificates(account_id, domains, key_type, env, auto_renew, created_at)
-                           VALUES (?,?,?,?,?,?)""", (account_id, json.dumps(names), key_type, env,
-                                                     1 if auto_renew else 0, db.now()))
+        cur = c.execute("""INSERT INTO certificates(account_id, domains, key_type, env, auto_renew, created_at, zones)
+                           VALUES (?,?,?,?,?,?,?)""", (account_id, json.dumps(names), key_type, env,
+                                                     1 if auto_renew else 0, db.now(), zones))
         cid = cur.lastrowid
     queue_cert(cid, u)
     flash(request, "درخواست فرستاده شد؛ معمولاً یکی دو دقیقه طول می‌کشد")
@@ -603,7 +672,7 @@ def add_cert(request: Request, account_id: int = Form(...), domains: str = Form(
 def renew_cert(request: Request, cid: int, csrf_token: str = Form("")):
     u = user(request)
     check_csrf(request, csrf_token)
-    if cert_row(cid)["status"] != "issuing":
+    if cert_row(request, cid)["status"] != "issuing":
         queue_cert(cid, u)
     flash(request, "گرفتن دوبارهٔ گواهی شروع شد")
     return back(f"/certs#c{cid}")
@@ -613,7 +682,7 @@ def renew_cert(request: Request, cid: int, csrf_token: str = Form("")):
 def toggle_cert(request: Request, cid: int, csrf_token: str = Form("")):
     user(request)
     check_csrf(request, csrf_token)
-    cert_row(cid)
+    cert_row(request, cid)
     with db.conn() as c:
         c.execute("UPDATE certificates SET auto_renew=1-auto_renew WHERE id=?", (cid,))
     return back(f"/certs#c{cid}")
@@ -623,7 +692,7 @@ def toggle_cert(request: Request, cid: int, csrf_token: str = Form("")):
 def delete_cert(request: Request, cid: int, csrf_token: str = Form("")):
     u = user(request)
     check_csrf(request, csrf_token)
-    r = cert_row(cid)
+    r = cert_row(request, cid)
     if r["status"] == "issuing":
         flash(request, "این گواهی در حال گرفتن است؛ کمی بعد حذف کنید", "err")
         return back("/certs")
@@ -631,7 +700,7 @@ def delete_cert(request: Request, cid: int, csrf_token: str = Form("")):
     with db.conn() as c:
         c.execute("DELETE FROM certificates WHERE id=?", (cid,))
     db.add_event("cert_delete", ", ".join(json.loads(r["domains"])), r["not_after"] and r["not_after"][:10], None,
-                 f"توسط {u} (گواهی باطل نشد، فقط از پنل و پوشهٔ certs پاک شد)")
+                 f"توسط {u} (گواهی باطل نشد، فقط از پنل و پوشهٔ certs پاک شد)", zone=r["zones"])
     flash(request, "گواهی از پنل حذف شد")
     return back("/certs")
 
@@ -649,7 +718,7 @@ CERT_FILES = {"fullchain": ("-fullchain.pem",), "cert": ("-cert.pem",), "chain":
 @app.get("/certs/{cid}/file/{kind}")
 def cert_file(request: Request, cid: int, kind: str):
     user(request, "operator" if kind in ("key", "zip") else "viewer")  # these two hold the private key
-    r = cert_row(cid)
+    r = cert_row(request, cid)
     if kind not in CERT_FILES or not r["cert_pem"]:
         raise HTTPException(404)
     if kind == "zip":
@@ -664,7 +733,7 @@ def cert_pfx(request: Request, cid: int, password: str = Form(...), legacy: str 
              csrf_token: str = Form("")):
     user(request)
     check_csrf(request, csrf_token)
-    r = cert_row(cid)
+    r = cert_row(request, cid)
     if not r["cert_pem"]:
         raise HTTPException(404)
     if len(password) < 4:
@@ -690,7 +759,7 @@ def records(request: Request):
     user(request)
     with db.conn() as c:
         accs = c.execute("SELECT id, name FROM accounts ORDER BY id").fetchall()
-    return page(request, "records.html", active="records", recs=load_records(), accounts=accs, s=db.get_settings())
+    return page(request, "records.html", active="records", recs=load_records(request), accounts=accs, s=db.get_settings())
 
 
 @app.post("/records")
@@ -704,6 +773,12 @@ def add_record(request: Request, account_id: int = Form(...), zone: str = Form(.
     except ValueError:
         flash(request, "زون را انتخاب کنید", "err")
         return back("/records")
+    if scope(request) is not None:  # never trust the zone name in the form
+        try:
+            zone_name = find_zone(request, account_token(account_id), zone_id)
+        except Exception as e:
+            flash(request, f"خطا: {e}", "err")
+            return back("/records")
     types = [t for t, on in (("A", type_a), ("AAAA", type_aaaa)) if on]
     if not types:
         flash(request, "حداقل یکی از A یا AAAA را انتخاب کنید", "err")
@@ -742,6 +817,12 @@ def import_records(request: Request, account_id: int = Form(...), zone: str = Fo
     except ValueError:
         flash(request, "زون را انتخاب کنید", "err")
         return back("/records")
+    if scope(request) is not None:  # never trust the zone name in the form
+        try:
+            zone_name = find_zone(request, account_token(account_id), zone_id)
+        except Exception as e:
+            flash(request, f"خطا: {e}", "err")
+            return back("/records")
     added = []
     with db.conn() as c:
         for p in pick:
@@ -772,6 +853,7 @@ def toggle_record(request: Request, rid: int, field: str = Form(...), csrf_token
     check_csrf(request, csrf_token)
     if field not in ("enabled", "proxied"):
         raise HTTPException(400)
+    own_record(request, rid)
     with db.conn() as c:
         c.execute(f"UPDATE records SET {field} = 1 - {field}, verified_at = NULL WHERE id=?", (rid,))
     if field == "proxied":
@@ -783,6 +865,7 @@ def toggle_record(request: Request, rid: int, field: str = Form(...), csrf_token
 def delete_record(request: Request, rid: int, csrf_token: str = Form("")):
     user(request)
     check_csrf(request, csrf_token)
+    own_record(request, rid)
     with db.conn() as c:
         c.execute("DELETE FROM records WHERE id=?", (rid,))
     flash(request, "رکورد از پنل حذف شد (رکورد کلودفلر دست نخورد)")
@@ -800,11 +883,7 @@ KINDS = {"ip_change": ("تغییر IP سرور", "hold"), "updated": ("رکور�
 @app.get("/history", response_class=HTMLResponse)
 def history(request: Request, kind: str = ""):
     user(request)
-    with db.conn() as c:
-        if kind in KINDS:
-            rows = c.execute("SELECT * FROM events WHERE kind=? ORDER BY id DESC LIMIT 300", (kind,)).fetchall()
-        else:
-            rows = c.execute("SELECT * FROM events ORDER BY id DESC LIMIT 300").fetchall()
+    rows = load_events(request, (kind,) if kind in KINDS else tuple(KINDS), 300)
     return page(request, "history.html", active="history", rows=rows, kinds=KINDS, kind=kind)
 
 
@@ -873,19 +952,44 @@ def change_password(request: Request, current: str = Form(...), new: str = Form(
 def users_page(request: Request):
     user(request, "admin")
     with db.conn() as c:
-        rows = c.execute("SELECT id, username, role, enabled, created_at, last_login FROM users "
+        rows = c.execute("SELECT id, username, role, enabled, created_at, last_login, zones FROM users "
                          "ORDER BY username COLLATE NOCASE").fetchall()
-    return page(request, "users.html", active="users", rows=rows)
+        accs = [r["id"] for r in c.execute("SELECT id FROM accounts ORDER BY id")]
+        known = {r[0].lower() for r in c.execute("SELECT DISTINCT zone_name FROM records")}
+    for r in rows:  # still offered when Cloudflare does not answer
+        known |= set((r["zones"] or "").split())
+    return page(request, "users.html", active="users", rows=rows, account_ids=accs, known_zones=sorted(known))
+
+
+def picked_zones(role: str, limit: str, zones: list[str]) -> str | None:
+    """What the form asks for: None = all domains. Raises ValueError with a message for the user."""
+    if role == "admin" or not limit:
+        return None
+    names = sorted({z.strip().lower() for z in zones if z.strip()})
+    if not names:
+        raise ValueError("حداقل یک دامنه انتخاب کنید")
+    if any(len(n) > 253 or re.search(r"[\s<>\"'|/]", n) for n in names):
+        raise ValueError("نام دامنه درست نیست")
+    return " ".join(names)
+
+
+def zones_text(zones: str | None) -> str:
+    return "همهٔ دامنه‌ها" if zones is None else ", ".join(zones.split())
 
 
 @app.post("/users")
 def add_user(request: Request, username: str = Form(...), password: str = Form(...), password2: str = Form(...),
-             role: str = Form(...), csrf_token: str = Form("")):
+             role: str = Form(...), limit: str = Form(""), zones: list[str] = Form([]), csrf_token: str = Form("")):
     me = user(request, "admin")
     check_csrf(request, csrf_token)
     username = username.strip()
     if role not in ROLES:
         raise HTTPException(400)
+    try:
+        allowed = picked_zones(role, limit, zones)
+    except ValueError as e:
+        flash(request, str(e), "err")
+        return back("/users")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._@-]{1,39}", username):
         flash(request, "نام کاربری باید ۲ تا ۴۰ حرف انگلیسی، عدد یا . _ - @ باشد", "err")
         return back("/users")
@@ -898,9 +1002,9 @@ def add_user(request: Request, username: str = Form(...), password: str = Form(.
             return back("/users")
         # a deleted name may come back: an old browser session of it must not work again
         no = secrets.randbelow(2**31) + 1
-        c.execute("INSERT INTO users(username, password, created_at, role, session_no) VALUES (?,?,?,?,?)",
-                  (username, db.hash_password(password), db.now(), role, no))
-    db.add_event("user", username, None, None, f"کاربر ساخته شد: {ROLES[role]}، توسط {me}")
+        c.execute("INSERT INTO users(username, password, created_at, role, session_no, zones) VALUES (?,?,?,?,?,?)",
+                  (username, db.hash_password(password), db.now(), role, no, allowed))
+    db.add_event("user", username, None, None, f"کاربر ساخته شد: {ROLES[role]} · دامنه‌ها: {zones_text(allowed)} · توسط {me}")
     flash(request, f"کاربر {username} ساخته شد")
     return back("/users")
 
@@ -918,11 +1022,16 @@ SELF = "حساب خودتان را از اینجا نمی‌شود تغییر د
 
 @app.post("/users/{uid}/edit")
 def edit_user(request: Request, uid: int, role: str = Form(...), enabled: str = Form(""), password: str = Form(""),
-              password2: str = Form(""), csrf_token: str = Form("")):
+              password2: str = Form(""), limit: str = Form(""), zones: list[str] = Form([]), csrf_token: str = Form("")):
     me = user(request, "admin")
     check_csrf(request, csrf_token)
     if role not in ROLES:
         raise HTTPException(400)
+    try:
+        allowed = picked_zones(role, limit, zones)
+    except ValueError as e:
+        flash(request, str(e), "err")
+        return back("/users")
     if password and (len(password) < 8 or password != password2):
         flash(request, "رمز باید حداقل ۸ حرف و هر دو بار یکسان باشد", "err")
         return back("/users")
@@ -930,7 +1039,7 @@ def edit_user(request: Request, uid: int, role: str = Form(...), enabled: str = 
     with db.conn() as c:
         row = other_user(c, uid, me)
         if row:
-            c.execute("UPDATE users SET role=?, enabled=? WHERE id=?", (role, on, uid))
+            c.execute("UPDATE users SET role=?, enabled=?, zones=? WHERE id=?", (role, on, allowed, uid))
             if password:
                 c.execute("UPDATE users SET password=? WHERE id=?", (db.hash_password(password), uid))
             if password or not on:  # sign the user out everywhere
@@ -941,6 +1050,8 @@ def edit_user(request: Request, uid: int, role: str = Form(...), enabled: str = 
     diff = []
     if role != row["role"]:
         diff.append(f"سطح دسترسی: {ROLES.get(row['role'], row['role'])} → {ROLES[role]}")
+    if allowed != row["zones"]:
+        diff.append(f"دامنه‌ها: {zones_text(row['zones'])} → {zones_text(allowed)}")
     if on != row["enabled"]:
         diff.append("فعال شد" if on else "غیرفعال شد")
     if password:

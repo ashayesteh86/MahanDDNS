@@ -72,6 +72,11 @@ def zone_for(name: str, zones: list[dict]) -> dict | None:
     return best
 
 
+def zones_of(domains: list[str], zones: list[dict]) -> str:
+    """The zones a certificate touches, joined by spaces. Every domain must have a zone."""
+    return " ".join(sorted({zone_for(d, zones)["name"].lower() for d in domains}))
+
+
 def new_key(key_type: str) -> bytes:
     if key_type.startswith("ec"):
         key = ec.generate_private_key(ec.SECP384R1() if key_type == "ec384" else ec.SECP256R1())
@@ -272,6 +277,7 @@ def issue(cert_id: int, by: str = "خودکار") -> bool:
         domains = json.loads(row["domains"])
         label = ", ".join(domains)
         renewal = bool(row["cert_pem"])
+        zone_names = row["zones"]
         created: list[tuple[str, str]] = []
         token = db.decrypt(row["token_enc"]) if row["token_enc"] else ""
         try:
@@ -282,6 +288,9 @@ def issue(cert_id: int, by: str = "خودکار") -> bool:
             for d in domains:
                 if not zone_for(d, zones):
                     raise IssueError(f"«{d}» در هیچ‌کدام از زون‌های این توکن نیست")
+            zone_names = zones_of(domains, zones)
+            with db.conn() as c:
+                c.execute("UPDATE certificates SET zones=? WHERE id=?", (zone_names, cert_id))
             env = row["env"]
             say("اتصال به Let's Encrypt (آزمایشی)" if env == "staging" else "اتصال به Let's Encrypt")
             acme, jwk = _account(env)
@@ -331,7 +340,7 @@ def issue(cert_id: int, by: str = "خودکار") -> bool:
             say("گواهی گرفته شد؛ اعتبار تا " + info["not_after"][:10])
             db.add_event("cert_issued", label, None, info["not_after"][:10],
                          (f"تمدید، توسط {by}" if renewal else f"صدور، توسط {by}")
-                         + (" · آزمایشی" if env == "staging" else ""))
+                         + (" · آزمایشی" if env == "staging" else ""), zone=zone_names)
             _notify("🔒", "گواهی تمدید شد" if renewal else "گواهی صادر شد", label, f"تا {info['not_after'][:10]}")
             return True
         except Exception as e:
@@ -340,7 +349,7 @@ def issue(cert_id: int, by: str = "خودکار") -> bool:
             say("خطا: " + msg)
             with db.conn() as c:
                 c.execute("UPDATE certificates SET status='error', last_error=? WHERE id=?", (msg, cert_id))
-            db.add_event("cert_error", label, None, None, msg)
+            db.add_event("cert_error", label, None, None, msg, zone=zone_names)
             _notify("⚠️", "گرفتن گواهی نشد", label, msg)
             return False
         finally:

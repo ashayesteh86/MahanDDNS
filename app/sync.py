@@ -75,7 +75,8 @@ def _save(rec_id: int, cf_id: str, ip: str) -> None:
                      WHERE id=?""", (cf_id, ip, t, t, rec_id))
 
 
-def run_once(only_record: int | None = None, force: bool = False) -> dict:
+def run_once(only_record: int | None = None, force: bool = False, zones: set[str] | None = None) -> dict:
+    """zones: only records of these zones (None = all)."""
     with _run_lock:
         s = db.get_settings()
         ips: dict[int, str | None] = {4: None, 6: None}
@@ -97,7 +98,7 @@ def run_once(only_record: int | None = None, force: bool = False) -> dict:
             if only_record:
                 q += " AND r.id=?"
                 args = (only_record,)
-            recs = c.execute(q, args).fetchall()
+            recs = [r for r in c.execute(q, args) if zones is None or r["zone_name"].lower() in zones]
 
         changes, errors = [], []
         for rec in recs:
@@ -110,7 +111,7 @@ def run_once(only_record: int | None = None, force: bool = False) -> dict:
             try:
                 outcome, old = sync_record(rec, ip, db.decrypt(rec["token_enc"]), verify_every)
                 if outcome in ("updated", "created"):
-                    db.add_event(outcome, label, old, ip)
+                    db.add_event(outcome, label, old, ip, zone=rec["zone_name"])
                     changes.append(f"{label}: {old or '—'} → {ip}")
             except Exception as e:
                 msg = str(e)[:300]
@@ -118,7 +119,7 @@ def run_once(only_record: int | None = None, force: bool = False) -> dict:
                 with db.conn() as c:
                     c.execute("UPDATE records SET status='error', last_error=?, last_sync=? WHERE id=?",
                               (msg, db.now(), rec["id"]))
-                db.add_event("error", label, None, ip, msg)
+                db.add_event("error", label, None, ip, msg, zone=rec["zone_name"])
                 if not was_error:  # alert only when a record turns bad, not every cycle
                     errors.append(f"{label}: {i18n.tr(msg, s.get('lang', 'fa'))}")
                 log.warning("sync %s failed: %s", label, msg)

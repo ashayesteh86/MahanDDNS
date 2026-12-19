@@ -5,7 +5,7 @@
 
 <div class="card">
   <div class="card-head"><h2 class="card-title">{{ _("کاربر جدید") }}</h2></div>
-  <form class="card-body stack" method="post" action="/users" autocomplete="off">
+  <form class="card-body stack" id="new" method="post" action="/users" autocomplete="off">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <div class="form-grid">
       <div><label class="label" for="nu">{{ _("نام کاربری") }}</label><input class="input ltr" id="nu" name="username" maxlength="40" autocomplete="off" required></div>
@@ -13,6 +13,14 @@
       <div><label class="label" for="np">{{ _("رمز عبور") }}</label><input class="input ltr" id="np" name="password" type="password" minlength="8" autocomplete="new-password" required></div>
       <div><label class="label" for="np2">{{ _("تکرار رمز") }}</label><input class="input ltr" id="np2" name="password2" type="password" minlength="8" autocomplete="new-password" required></div>
     </div>
+      <fieldset class="zone-pick" data-prefix="n">
+        <legend class="label">{{ _("دامنه‌ها") }}</legend>
+        <label class="check"><input type="radio" name="limit" value="" checked> {{ _("همهٔ دامنه‌ها") }}</label>
+        <label class="check"><input type="radio" name="limit" value="1"> {{ _("فقط این دامنه‌ها") }}</label>
+        <div class="zone-list" hidden></div>
+        <div class="hint" data-note="admin" hidden>{{ _("مدیر همیشه به همهٔ دامنه‌ها دسترسی دارد.") }}</div>
+        <div class="hint" data-note="user">{{ _("کاربر محدود، رکوردها، گواهی‌ها و تاریخچهٔ دامنه‌های دیگر را نمی‌بیند.") }}</div>
+      </fieldset>
     <p class="hint">{{ _("مدیر: همه چیز، با کاربران، توکن‌ها و تنظیمات. اپراتور: رکوردها، مدیریت DNS و گواهی‌ها، بدون کاربران، توکن‌ها و تنظیمات. فقط مشاهده: دیدن همهٔ رکوردها و گواهی‌ها، بدون تغییر و بدون دانلود کلید خصوصی.") }}</p>
     <div><button class="btn btn-primary">{{ _("ساخت کاربر") }}</button></div>
   </form>
@@ -20,14 +28,15 @@
 
 <div class="card" style="margin-top:1rem;overflow-x:auto">
   <div class="card-head"><h2 class="card-title">{{ _("کاربران") }}</h2></div>
-  <table class="grid-table"><thead><tr><th>{{ _("نام کاربری") }}</th><th>{{ _("سطح دسترسی") }}</th><th>{{ _("وضعیت") }}</th><th>{{ _("آخرین ورود") }}</th><th></th></tr></thead><tbody>
+  <table class="grid-table"><thead><tr><th>{{ _("نام کاربری") }}</th><th>{{ _("سطح دسترسی") }}</th><th>{{ _("دامنه‌ها") }}</th><th>{{ _("وضعیت") }}</th><th>{{ _("آخرین ورود") }}</th><th></th></tr></thead><tbody>
   {% for r in rows %}{% set tone = {'admin': 'hold', 'operator': 'idle'}.get(r.role, 'off') %}
     <tr><td><span class="ip">{{ r.username }}</span>{% if r.username == user %} <span class="muted">({{ _("شما") }})</span>{% endif %}</td>
     <td><span class="chip" style="background:var(--st-{{ tone }}-soft);color:var(--st-{{ tone }})">{{ _(ROLES.get(r.role, r.role)) }}</span></td>
+    <td class="val">{% if r.zones is none or r.role == "admin" %}{{ _("همهٔ دامنه‌ها") }}{% else %}{% for z in r.zones.split() %}<div class="ip">{{ z }}</div>{% endfor %}{% endif %}</td>
     <td>{% if r.enabled %}{{ _("فعال") }}{% else %}<span class="err-text">{{ _("غیرفعال") }}</span>{% endif %}</td>
     <td class="muted num">{{ r.last_login|t }}</td>
     <td>{% if r.username != user %}<div class="row-actions">
-      <button class="btn btn-sm" type="button" data-edit="{{ r.id }}" data-name="{{ r.username }}" data-role="{{ r.role }}" data-on="{{ r.enabled }}">{{ _("ویرایش") }}</button>
+      <button class="btn btn-sm" type="button" data-edit="{{ r.id }}" data-name="{{ r.username }}" data-role="{{ r.role }}" data-on="{{ r.enabled }}" data-limit="{{ '' if r.zones is none else 1 }}" data-zones="{{ r.zones or '' }}">{{ _("ویرایش") }}</button>
       <form method="post" action="/users/{{ r.id }}/delete" data-confirm="{{ _('کاربر {0} حذف شود؟', r.username) }}"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm btn-danger">{{ _("حذف") }}</button></form>
     </div>{% endif %}</td></tr>
   {% endfor %}</tbody></table>
@@ -40,6 +49,14 @@
     <div class="card-body stack">
       <div class="flash flash-err" id="f-err" role="alert" hidden></div>
       <div><label class="label" for="f-role">{{ _("سطح دسترسی") }}</label><select class="input" id="f-role" name="role">{% for k, v in ROLES.items() %}<option value="{{ k }}">{{ _(v) }}</option>{% endfor %}</select></div>
+      <fieldset class="zone-pick" data-prefix="f">
+        <legend class="label">{{ _("دامنه‌ها") }}</legend>
+        <label class="check"><input type="radio" name="limit" value="" checked> {{ _("همهٔ دامنه‌ها") }}</label>
+        <label class="check"><input type="radio" name="limit" value="1"> {{ _("فقط این دامنه‌ها") }}</label>
+        <div class="zone-list" hidden></div>
+        <div class="hint" data-note="admin" hidden>{{ _("مدیر همیشه به همهٔ دامنه‌ها دسترسی دارد.") }}</div>
+        <div class="hint" data-note="user">{{ _("کاربر محدود، رکوردها، گواهی‌ها و تاریخچهٔ دامنه‌های دیگر را نمی‌بیند.") }}</div>
+      </fieldset>
       <div class="form-grid">
         <div><label class="label" for="f-pw">{{ _("رمز جدید (خالی = بدون تغییر)") }}</label><input class="input ltr" id="f-pw" name="password" type="password" minlength="8" autocomplete="new-password"></div>
         <div><label class="label" for="f-pw2">{{ _("تکرار رمز") }}</label><input class="input ltr" id="f-pw2" name="password2" type="password" autocomplete="new-password"></div>
@@ -57,9 +74,37 @@
 <script>
 (() => {
   const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+  const known = new Set({{ known_zones|tojson }}), accounts = {{ account_ids|tojson }}; let failed = "";
+  const picks = [...document.querySelectorAll(".zone-pick")].map(el => {
+    const form = el.closest("form"), role = form.querySelector("[name=role]"), list = el.querySelector(".zone-list"), radios = el.querySelectorAll("[name=limit]");
+    let chosen = new Set();
+    const show = () => {
+      const admin = role.value === "admin"; if (admin) radios[0].checked = true;
+      radios[1].disabled = admin; list.hidden = !radios[1].checked;
+      el.querySelector("[data-note=admin]").hidden = !admin; el.querySelector("[data-note=user]").hidden = admin;
+    };
+    const draw = () => {
+      list.innerHTML = (failed ? `<div class="err-text">${_("فهرست دامنه‌ها از کلودفلر خوانده نشد: {0}", esc(failed))}</div>` : "") +
+        ([...known].sort().map(z => `<label class="check"><input type="checkbox" name="zones" value="${esc(z)}" ${chosen.has(z) ? "checked" : ""}> <span class="ip">${esc(z)}</span></label>`).join("")
+         || `<div class="hint">${_("دامنه‌ای پیدا نشد")}</div>`);
+    };
+    list.onchange = e => e.target.checked ? chosen.add(e.target.value) : chosen.delete(e.target.value);
+    role.addEventListener("change", show); radios.forEach(r => r.onchange = show);
+    form.addEventListener("submit", e => {
+      if (!radios[1].checked || chosen.size) return;
+      e.preventDefault(); alert(_("حداقل یک دامنه انتخاب کنید"));
+    });
+    draw(); show();
+    return { draw, set(limit, zones) { chosen = new Set(zones); radios[limit ? 1 : 0].checked = true; draw(); show(); } };
+  });
+  Promise.all(accounts.map(async id => {
+    try { const d = await (await fetch("/api/zones?account=" + id)).json(); if (d.error) throw new Error(d.error); d.zones.forEach(z => known.add(z.name.toLowerCase())); }
+    catch (e) { failed = e.message; }
+  })).then(() => picks.forEach(p => p.draw()));
   document.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => {
     $("f").action = `/users/${b.dataset.edit}/edit`; $("f-name").textContent = b.dataset.name;
-    $("f-role").value = b.dataset.role; $("f-on").checked = b.dataset.on === "1";
+    $("f-role").value = b.dataset.role; picks[1].set(b.dataset.limit, b.dataset.zones.split(" ").filter(Boolean)); $("f-on").checked = b.dataset.on === "1";
     $("f-pw").value = $("f-pw2").value = ""; $("f-err").hidden = true; $("dlg").showModal();
   });
   $("f").addEventListener("submit", e => {

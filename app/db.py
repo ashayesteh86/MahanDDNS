@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, created_at TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'viewer', enabled INTEGER NOT NULL DEFAULT 1,
-  session_no INTEGER NOT NULL DEFAULT 0, last_login TEXT);
+  session_no INTEGER NOT NULL DEFAULT 0, last_login TEXT,
+  zones TEXT);  -- allowed zone names joined by spaces; NULL = all
 CREATE TABLE IF NOT EXISTS accounts (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, token_enc TEXT NOT NULL, created_at TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT '', checked_at TEXT);
@@ -38,7 +39,8 @@ CREATE TABLE IF NOT EXISTS records (
   created_at TEXT NOT NULL,
   UNIQUE (zone_id, name, type));
 CREATE TABLE IF NOT EXISTS events (
-  id INTEGER PRIMARY KEY, at TEXT NOT NULL, kind TEXT NOT NULL, record TEXT, old_ip TEXT, new_ip TEXT, message TEXT);
+  id INTEGER PRIMARY KEY, at TEXT NOT NULL, kind TEXT NOT NULL, record TEXT, old_ip TEXT, new_ip TEXT, message TEXT,
+  zone TEXT);
 CREATE INDEX IF NOT EXISTS events_at ON events(at);
 CREATE TABLE IF NOT EXISTS certificates (
   id INTEGER PRIMARY KEY,
@@ -46,7 +48,8 @@ CREATE TABLE IF NOT EXISTS certificates (
   domains TEXT NOT NULL, key_type TEXT NOT NULL DEFAULT 'rsa2048', env TEXT NOT NULL DEFAULT 'production',
   auto_renew INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'pending', last_error TEXT, log TEXT,
   cert_pem TEXT, key_enc TEXT, issuer TEXT, serial TEXT, not_before TEXT, not_after TEXT,
-  issued_at TEXT, last_attempt TEXT, created_at TEXT NOT NULL);
+  issued_at TEXT, last_attempt TEXT, created_at TEXT NOT NULL,
+  zones TEXT);
 """
 
 DEFAULTS = {
@@ -100,6 +103,14 @@ def init() -> None:
             c.execute("ALTER TABLE users ADD COLUMN session_no INTEGER NOT NULL DEFAULT 0")
             c.execute("ALTER TABLE users ADD COLUMN last_login TEXT")
             c.execute("UPDATE users SET role='admin'")
+        cols = lambda table: {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
+        for table in ("users", "certificates"):  # before 1.6.0
+            if "zones" not in cols(table):
+                c.execute(f"ALTER TABLE {table} ADD COLUMN zones TEXT")
+        if "zone" not in cols("events"):
+            c.execute("ALTER TABLE events ADD COLUMN zone TEXT")
+            c.execute("""UPDATE events SET zone=(SELECT lower(r.zone_name) FROM records r
+                         WHERE r.name || ' (' || r.type || ')' = events.record)""")
         for k, v in DEFAULTS.items():
             c.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", (k, v))
 
@@ -170,9 +181,10 @@ def set_settings(values: dict[str, str]) -> None:
 
 
 def add_event(kind: str, record: str | None = None, old_ip: str | None = None, new_ip: str | None = None,
-              message: str | None = None) -> None:
+              message: str | None = None, zone: str | None = None) -> None:
+    """zone: the zone names (joined by spaces) this is about; a user limited to some domains sees only those."""
     with conn() as c:
-        c.execute("INSERT INTO events(at, kind, record, old_ip, new_ip, message) VALUES (?,?,?,?,?,?)",
-                  (now(), kind, record, old_ip, new_ip, message))
+        c.execute("INSERT INTO events(at, kind, record, old_ip, new_ip, message, zone) VALUES (?,?,?,?,?,?,?)",
+                  (now(), kind, record, old_ip, new_ip, message, (zone or "").lower() or None))
         # keep the log bounded
         c.execute("DELETE FROM events WHERE id NOT IN (SELECT id FROM events ORDER BY id DESC LIMIT 5000)")
