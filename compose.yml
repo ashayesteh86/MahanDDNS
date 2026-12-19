@@ -11,5 +11,6 @@ services:
       PORT: "${PORT:-8140}"
       HOST: "${HOST:-0.0.0.0}"
       TZ: Asia/Dubai
+      DEFAULT_LANG: "${DEFAULT_LANG:-fa}"  # fa or en: first language of a new install
     volumes:
       - ./data:/data

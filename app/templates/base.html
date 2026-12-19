@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fa" dir="rtl">
+<html lang="{{ lang }}" dir="{{ 'ltr' if lang == 'en' else 'rtl' }}">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Mahan DDNS{% endblock %}</title>
@@ -27,27 +27,28 @@
 </defs></svg>
 <div class="app-shell" id="shell">
   <aside class="app-nav orbit-nav">
-    <div class="app-brand"><span class="app-logo"><svg width="20" height="20"><use href="#i-globe"/></svg></span><div><div class="app-brand-name">Mahan DDNS</div><div class="app-brand-sub">به‌روزرسانی DNS کلودفلر</div></div></div>
+    <div class="app-brand"><span class="app-logo"><svg width="20" height="20"><use href="#i-globe"/></svg></span><div><div class="app-brand-name">Mahan DDNS</div><div class="app-brand-sub">{{ _("به‌روزرسانی DNS کلودفلر") }}</div></div></div>
     <nav class="app-menu">
-      <a href="/" {% if active=='dash' %}aria-current="page"{% endif %}><svg><use href="#i-grid"/></svg><span>داشبورد</span></a>
-      <div class="app-menu-title">مدیریت</div>
-      <a href="/records" {% if active=='records' %}aria-current="page"{% endif %}><svg><use href="#i-globe"/></svg><span>رکوردهای DDNS</span></a>
-      <a href="/dns" {% if active=='dns' %}aria-current="page"{% endif %}><svg><use href="#i-list"/></svg><span>مدیریت DNS</span></a>
-      <a href="/certs" {% if active=='certs' %}aria-current="page"{% endif %}><svg><use href="#i-lock"/></svg><span>گواهی SSL</span></a>
-      <a href="/accounts" {% if active=='accounts' %}aria-current="page"{% endif %}><svg><use href="#i-key"/></svg><span>توکن‌های کلودفلر</span></a>
-      <a href="/history" {% if active=='history' %}aria-current="page"{% endif %}><svg><use href="#i-clock"/></svg><span>تاریخچه</span></a>
-      <a href="/settings" {% if active=='settings' %}aria-current="page"{% endif %}><svg><use href="#i-gear"/></svg><span>تنظیمات</span></a>
+      <a href="/" {% if active=='dash' %}aria-current="page"{% endif %}><svg><use href="#i-grid"/></svg><span>{{ _("داشبورد") }}</span></a>
+      <div class="app-menu-title">{{ _("مدیریت") }}</div>
+      <a href="/records" {% if active=='records' %}aria-current="page"{% endif %}><svg><use href="#i-globe"/></svg><span>{{ _("رکوردهای DDNS") }}</span></a>
+      <a href="/dns" {% if active=='dns' %}aria-current="page"{% endif %}><svg><use href="#i-list"/></svg><span>{{ _("مدیریت DNS") }}</span></a>
+      <a href="/certs" {% if active=='certs' %}aria-current="page"{% endif %}><svg><use href="#i-lock"/></svg><span>{{ _("گواهی SSL") }}</span></a>
+      <a href="/accounts" {% if active=='accounts' %}aria-current="page"{% endif %}><svg><use href="#i-key"/></svg><span>{{ _("توکن‌های کلودفلر") }}</span></a>
+      <a href="/history" {% if active=='history' %}aria-current="page"{% endif %}><svg><use href="#i-clock"/></svg><span>{{ _("تاریخچه") }}</span></a>
+      <a href="/settings" {% if active=='settings' %}aria-current="page"{% endif %}><svg><use href="#i-gear"/></svg><span>{{ _("تنظیمات") }}</span></a>
     </nav>
-    <div class="app-nav-box">نسخه <span class="ltr">{{ version }}</span></div>
+    <div class="app-nav-box">{{ _("نسخه") }} <span class="ltr">{{ version }}</span></div>
   </aside>
   <div class="app-scrim" id="scrim"></div>
   <main class="app-main">
     <header class="app-header orbit-header">
-      <button class="icon-btn" id="menu" aria-label="منو"><svg width="22" height="22"><use href="#i-menu"/></svg></button>
+      <button class="icon-btn" id="menu" aria-label="{{ _('منو') }}"><svg width="22" height="22"><use href="#i-menu"/></svg></button>
       <div class="app-spacer"></div>
-      <button class="icon-btn icon-btn-outline" id="theme" aria-label="تغییر پوسته" title="روشن / تیره"><svg width="18" height="18"><use href="#i-moon"/></svg></button>
+      <a class="app-pill lang-switch" href="/lang/{{ 'fa' if lang == 'en' else 'en' }}?next={{ request.url.path|urlencode }}" lang="{{ 'fa' if lang == 'en' else 'en' }}">{{ 'فارسی' if lang == 'en' else 'English' }}</a>
+      <button class="icon-btn icon-btn-outline" id="theme" aria-label="{{ _('تغییر پوسته') }}" title="{{ _('روشن / تیره') }}"><svg width="18" height="18"><use href="#i-moon"/></svg></button>
       <span class="app-pill">{{ user }}</span>
-      <form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="icon-btn icon-btn-outline" aria-label="خروج" title="خروج"><svg width="18" height="18"><use href="#i-out"/></svg></button></form>
+      <form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="icon-btn icon-btn-outline" aria-label="{{ _('خروج') }}" title="{{ _('خروج') }}"><svg width="18" height="18"><use href="#i-out"/></svg></button></form>
     </header>
     <div class="app-content">
       {% if flash %}<div class="flash flash-{{ flash.kind }}" role="status">{{ flash.msg }}</div>{% endif %}
@@ -57,6 +58,8 @@
   </main>
 </div>
 <script>
+const I18N = {{ catalog|tojson }};
+const _ = (s, ...a) => (I18N[s] || s).replace(/\{(\d)\}/g, (m, i) => i < a.length ? a[i] : m);
 const shell = document.getElementById("shell");
 document.getElementById("menu").onclick = () => { if (matchMedia("(min-width: 1024px)").matches) shell.dataset.collapsed = shell.dataset.collapsed === "true" ? "false" : "true"; else shell.dataset.menu = "open"; };
 document.getElementById("scrim").onclick = () => { shell.dataset.menu = ""; };

@@ -1,21 +1,21 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="crumbs"><span>مدیریت</span><span>›</span><span>تاریخچه</span></div>
-<div class="page-head"><h1 class="page-title">تاریخچه</h1>
+<div class="crumbs"><span>{{ _("مدیریت") }}</span><span>›</span><span>{{ _("تاریخچه") }}</span></div>
+<div class="page-head"><h1 class="page-title">{{ _("تاریخچه") }}</h1>
   <div class="seg">
-    <a href="/history"><button aria-pressed="{{ 'true' if not kind else 'false' }}">همه</button></a>
-    {% for k, v in kinds.items() %}<a href="/history?kind={{ k }}"><button aria-pressed="{{ 'true' if kind==k else 'false' }}">{{ v[0] }}</button></a>{% endfor %}
+    <a href="/history"><button aria-pressed="{{ 'true' if not kind else 'false' }}">{{ _("همه") }}</button></a>
+    {% for k, v in kinds.items() %}<a href="/history?kind={{ k }}"><button aria-pressed="{{ 'true' if kind==k else 'false' }}">{{ _(v[0]) }}</button></a>{% endfor %}
   </div>
 </div>
 <div class="card" style="overflow-x:auto">
   {% if rows %}
-  <table class="grid-table"><thead><tr><th>زمان</th><th>نوع</th><th>رکورد</th><th>مقدار قبلی</th><th>مقدار جدید</th><th>توضیح</th></tr></thead><tbody>
+  <table class="grid-table"><thead><tr><th>{{ _("زمان") }}</th><th>{{ _("نوع") }}</th><th>{{ _("رکورد") }}</th><th>{{ _("مقدار قبلی") }}</th><th>{{ _("مقدار جدید") }}</th><th>{{ _("توضیح") }}</th></tr></thead><tbody>
   {% for e in rows %}{% set k = kinds.get(e.kind, (e.kind, 'off')) %}
     <tr><td class="muted num" style="white-space:nowrap">{{ e.at|t }}</td>
-    <td><span class="chip" style="background:var(--st-{{ k[1] }}-soft);color:var(--st-{{ k[1] }})">{{ k[0] }}</span></td>
+    <td><span class="chip" style="background:var(--st-{{ k[1] }}-soft);color:var(--st-{{ k[1] }})">{{ _(k[0]) }}</span></td>
     <td class="ip">{{ e.record or '' }}</td><td class="ip val">{{ e.old_ip or '—' }}</td><td class="ip val">{{ e.new_ip or '—' }}</td>
-    <td class="{% if e.kind=='error' %}err-text{% else %}muted{% endif %}" style="font-size:.8rem;max-width:24rem;overflow-wrap:anywhere">{{ e.message or '' }}</td></tr>
+    <td class="{% if e.kind=='error' %}err-text{% else %}muted{% endif %}" style="font-size:.8rem;max-width:24rem;overflow-wrap:anywhere">{{ _(e.message or '') }}</td></tr>
   {% endfor %}</tbody></table>
-  {% else %}<div class="empty">رویدادی ثبت نشده</div>{% endif %}
+  {% else %}<div class="empty">{{ _("رویدادی ثبت نشده") }}</div>{% endif %}
 </div>
 {% endblock %}

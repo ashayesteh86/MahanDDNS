@@ -20,9 +20,9 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import cloudflare as cf
-from . import acme_le, db, sync
+from . import acme_le, db, i18n, sync
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 BASE = Path(__file__).parent
 TZ = ZoneInfo(os.environ.get("TZ", "Asia/Dubai"))
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -60,6 +60,7 @@ def fmt_time(ts: str | None) -> str:
 
 tpl.env.filters["t"] = fmt_time
 tpl.env.globals["version"] = VERSION
+tpl.env.globals["LANGS"] = i18n.LANGS
 tpl.env.globals["fqdn"] = sync.fqdn
 
 STATUS = {"ok": ("به‌روز", "idle"), "error": ("خطا", "talk"), "pending": ("در انتظار", "ring"),
@@ -112,12 +113,23 @@ def csrf(request: Request) -> str:
 
 def check_csrf(request: Request, token: str) -> None:
     if not token or not secrets.compare_digest(token, request.session.get("csrf", "")):
-        raise HTTPException(400, "CSRF token mismatch — صفحه را تازه کنید")
+        raise HTTPException(400, i18n.tr("CSRF token mismatch — صفحه را تازه کنید", lang_of(request)))
+
+
+def lang_of(request: Request) -> str:
+    """The reader's own choice (cookie), else the panel's default language."""
+    lang = request.cookies.get("mahan_ddns_lang")
+    return lang if lang in i18n.LANGS else db.get_setting("lang")
 
 
 def page(request: Request, name: str, **ctx) -> HTMLResponse:
+    lang = lang_of(request)
+    ctx.update(lang=lang, _=lambda text, *args: i18n.tr(text, lang, *args), _log=lambda text: i18n.tr_log(text, lang),
+               catalog=i18n.EN if lang == "en" else {})
     ctx.update(request=request, csrf=csrf(request), user=request.session.get("user"),
                flash=request.session.pop("flash", None), active=ctx.get("active", ""))
+    if ctx["flash"]:
+        ctx["flash"]["msg"] = i18n.tr(ctx["flash"]["msg"], lang)
     return tpl.TemplateResponse(request, name, ctx)
 
 
@@ -127,6 +139,16 @@ def flash(request: Request, msg: str, kind: str = "ok") -> None:
 
 def back(url: str) -> RedirectResponse:
     return RedirectResponse(url, status_code=303)
+
+
+@app.get("/lang/{code}")
+def set_lang(code: str, next: str = "/"):
+    if code not in i18n.LANGS:
+        raise HTTPException(404)
+    # only a path of this panel: "//host" and "/\\host" would leave it
+    r = back(next if re.fullmatch(r"/[A-Za-z0-9_-]*", next) else "/")
+    r.set_cookie("mahan_ddns_lang", code, max_age=365 * 86400, samesite="lax", httponly=True)
+    return r
 
 
 # ---- login ---------------------------------------------------------------
@@ -388,8 +410,8 @@ def clean_record(body: dict, rtype: str, zone_name: str) -> dict:
     return out
 
 
-def api_error(msg, status: int = 400) -> JSONResponse:
-    return JSONResponse({"error": str(msg)}, status_code=status)
+def api_error(request: Request, msg, status: int = 400) -> JSONResponse:
+    return JSONResponse({"error": i18n.tr(msg, lang_of(request))}, status_code=status)
 
 
 def find_zone(token: str, zone_id: str) -> str:
@@ -411,9 +433,9 @@ def dns_create(request: Request, body: dict = Body(...)):
         data = clean_record(body, rtype, find_zone(token, zone_id))
         new = cf.create_raw(token, zone_id, data)
     except ValueError as e:
-        return api_error(e)
+        return api_error(request, e)
     except Exception as e:
-        return api_error(e, 502)
+        return api_error(request, e, 502)
     db.add_event("dns_create", f"{data['name']} ({rtype})", None, record_value(new), f"دستی، توسط {user(request)}")
     return {"ok": True}
 
@@ -428,18 +450,18 @@ def dns_update(request: Request, record_id: str, body: dict = Body(...)):
             zone_name = find_zone(token, zone_id)
             old = cf.get_record(token, zone_id, record_id)
             if old is None:
-                return api_error("این رکورد دیگر در کلودفلر نیست؛ فهرست را تازه کنید", 404)
+                return api_error(request, "این رکورد دیگر در کلودفلر نیست؛ فهرست را تازه کنید", 404)
             if body.get("modified_on") != old.get("modified_on"):
-                return api_error("این رکورد در این فاصله عوض شده؛ فهرست را تازه کنید و دوباره ویرایش کنید", 409)
+                return api_error(request, "این رکورد در این فاصله عوض شده؛ فهرست را تازه کنید و دوباره ویرایش کنید", 409)
             data = clean_record(body, old["type"], zone_name)
             own = managed_row(zone_id, old)
             if own and (data["name"] != old["name"] or data.get("content") != old.get("content")):
-                return api_error("نام و IP این رکورد دست DDNS است؛ اول آن را از DDNS بردارید", 409)
+                return api_error(request, "نام و IP این رکورد دست DDNS است؛ اول آن را از DDNS بردارید", 409)
             new = cf.patch_raw(token, zone_id, record_id, data)
         except ValueError as e:
-            return api_error(e)
+            return api_error(request, e)
         except Exception as e:
-            return api_error(e, 502)
+            return api_error(request, e, 502)
         if own:  # otherwise the next DDNS check would put the old values back
             with db.conn() as c:
                 c.execute("UPDATE records SET proxied=?, ttl=? WHERE id=?",
@@ -461,12 +483,12 @@ def dns_delete(request: Request, record_id: str, body: dict = Body(...)):
         try:
             old = cf.get_record(token, zone_id, record_id)
             if old is None:
-                return api_error("این رکورد دیگر در کلودفلر نیست؛ فهرست را تازه کنید", 404)
+                return api_error(request, "این رکورد دیگر در کلودفلر نیست؛ فهرست را تازه کنید", 404)
             if managed_row(zone_id, old):  # DDNS would just create it again
-                return api_error("این رکورد زیر DDNS است؛ اول آن را از DDNS بردارید", 409)
+                return api_error(request, "این رکورد زیر DDNS است؛ اول آن را از DDNS بردارید", 409)
             cf.delete_record(token, zone_id, record_id)
         except Exception as e:
-            return api_error(e, 502)
+            return api_error(request, e, 502)
     keep = {k: old[k] for k in ("type", "name", "content", "priority", "data", "ttl", "proxied", "comment")
             if old.get(k) not in (None, "")}
     db.add_event("dns_delete", f"{old['name']} ({old['type']})", record_value(old), None,
@@ -513,7 +535,8 @@ def certs_page(request: Request):
 def cert_status(request: Request, cid: int):
     user(request)
     r = cert_row(cid)
-    return {"status": r["status"], "log": r["log"] or "", "error": r["last_error"] or ""}
+    return {"status": r["status"], "log": i18n.tr_log(r["log"], lang_of(request)),
+            "error": i18n.tr(r["last_error"], lang_of(request))}
 
 
 @app.post("/certs")
@@ -614,7 +637,7 @@ def cert_pfx(request: Request, cid: int, password: str = Form(...), legacy: str 
     if not r["cert_pem"]:
         raise HTTPException(404)
     if len(password) < 4:
-        raise HTTPException(400, "رمز PFX حداقل ۴ حرف")
+        raise HTTPException(400, i18n.tr("رمز PFX حداقل ۴ حرف", lang_of(request)))
     return _download(r, acme_le.pfx(r, password, bool(legacy)), ".pfx", "application/x-pkcs12")
 
 
@@ -764,7 +787,7 @@ def settings(request: Request):
 
 @app.post("/settings")
 def save_settings(request: Request, interval: int = Form(300), verify_interval: int = Form(3600),
-                  server_name: str = Form(""), ipv4_enabled: str = Form(""), ipv6_enabled: str = Form(""),
+                  server_name: str = Form(""), lang: str = Form(""), ipv4_enabled: str = Form(""), ipv6_enabled: str = Form(""),
                   telegram_token: str = Form(""), telegram_chat: str = Form(""), notify_change: str = Form(""),
                   notify_error: str = Form(""), csrf_token: str = Form("")):
     user(request)
@@ -773,6 +796,8 @@ def save_settings(request: Request, interval: int = Form(300), verify_interval: 
             "server_name": server_name.strip()[:60], "ipv4_enabled": "1" if ipv4_enabled else "0",
             "ipv6_enabled": "1" if ipv6_enabled else "0", "telegram_chat": telegram_chat.strip(),
             "notify_change": "1" if notify_change else "0", "notify_error": "1" if notify_error else "0"}
+    if lang in i18n.LANGS:
+        vals["lang"] = lang
     if telegram_token.strip() == "-":
         vals["telegram_token"] = ""
     elif telegram_token.strip():
@@ -787,7 +812,7 @@ def save_settings(request: Request, interval: int = Form(300), verify_interval: 
 def telegram_test(request: Request, csrf_token: str = Form("")):
     user(request)
     check_csrf(request, csrf_token)
-    err = sync.telegram("✅ Mahan DDNS — پیام آزمایشی")
+    err = sync.telegram("✅ Mahan DDNS — " + i18n.tr("پیام آزمایشی", db.get_setting("lang")))
     flash(request, f"ارسال نشد: {err}" if err else "پیام آزمایشی فرستاده شد", "err" if err else "ok")
     return back("/settings")
 

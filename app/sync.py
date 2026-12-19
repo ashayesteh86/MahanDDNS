@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import httpx
 
 from . import cloudflare as cf
-from . import db, ipdetect
+from . import db, i18n, ipdetect
 
 log = logging.getLogger("ddns")
 _run_lock = threading.Lock()
@@ -120,7 +120,7 @@ def run_once(only_record: int | None = None, force: bool = False) -> dict:
                               (msg, db.now(), rec["id"]))
                 db.add_event("error", label, None, ip, msg)
                 if not was_error:  # alert only when a record turns bad, not every cycle
-                    errors.append(f"{label}: {msg}")
+                    errors.append(f"{label}: {i18n.tr(msg, s.get('lang', 'fa'))}")
                 log.warning("sync %s failed: %s", label, msg)
 
         host = s.get("server_name") or "server"

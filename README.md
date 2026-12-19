@@ -4,7 +4,7 @@
 
 A self-hosted web panel and service that checks the server's public IP (IPv4 and IPv6) every few minutes and keeps your A and AAAA records up to date through the Cloudflare API. It also manages every other DNS record in your zones, and gets free Let's Encrypt SSL certificates using DNS records only, with PFX export for Windows.
 
-The panel interface is in Persian (right-to-left).
+The panel is available in English and Persian (right-to-left); switch with the button at the top of every page.
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
@@ -27,6 +27,7 @@ The panel interface is in Persian (right-to-left).
 - **Certificate downloads:** password-protected PFX for Windows / IIS (AES-256, or 3DES for Windows Server 2016 and older), ZIP, `fullchain.pem`, `privkey.pem`, `cert.pem` and `chain.pem`. The PEM files are also written to `data/certs/<id>-<domain>/` on the server, so other services can mount them
 - **History:** IP changes, record updates, certificates and errors
 - **Telegram alerts:** IP changes, certificates, and errors (only when a record newly fails)
+- **Two languages:** English and Persian for every page, message, history entry and Telegram alert
 - **Security:** password login, CSRF protection and login rate limiting
 
 ## Cloudflare token
@@ -37,7 +38,7 @@ My Profile › API Tokens › Create Token › **Edit zone DNS** template, with 
 
 ```bash
 mkdir -p data && sudo chown 10001 data
-docker compose up -d --build
+DEFAULT_LANG=en docker compose up -d --build
 docker logs mahan-ddns   # setup code for the first login
 ```
 
@@ -49,6 +50,7 @@ On the first login, enter the setup code (from the container log or `data/setup-
 |---|---|---|
 | `PORT` / `HOST` | `8140` / `0.0.0.0` | Panel address |
 | `TZ` | `Asia/Dubai` | Time zone used for display |
+| `DEFAULT_LANG` | `fa` | First language of a new install (`en` or `fa`); later changed in Settings |
 | `COOKIE_SECURE` | — | Set to `1` when the panel is behind HTTPS |
 | `DDNS_ENC_KEY` | the file `data/secret.key` | Fernet key that encrypts the tokens and certificate private keys in the database |
 

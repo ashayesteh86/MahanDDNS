@@ -4,13 +4,13 @@
 
 پنل و سرویس فارسی که IP عمومی سرور (IPv4 و IPv6) را هر چند دقیقه بررسی می‌کند و رکوردهای A و AAAA را از طریق API کلودفلر به‌روز نگه می‌دارد. همهٔ رکوردهای DNS را هم مدیریت می‌کند و گواهی SSL رایگان Let's Encrypt را فقط با رکورد DNS می‌گیرد (با خروجی PFX برای ویندوز).
 
-![داشبورد](docs/screenshots/dashboard.png)
+![داشبورد](docs/screenshots/fa/dashboard.png)
 
 | گواهی SSL (Let's Encrypt) | ساخت PFX برای ویندوز |
 |---|---|
-| ![گواهی SSL](docs/screenshots/certs.png) | ![PFX](docs/screenshots/pfx.png) |
+| ![گواهی SSL](docs/screenshots/fa/certs.png) | ![PFX](docs/screenshots/fa/pfx.png) |
 
-![مدیریت DNS](docs/screenshots/dns.png)
+![مدیریت DNS](docs/screenshots/fa/dns.png)
 
 <sub>عکس‌ها با داده‌های نمایشی (example.com) گرفته شده‌اند.</sub>
 
@@ -25,6 +25,7 @@
 - دانلود گواهی: PFX با رمز برای ویندوز / IIS (AES-256، یا 3DES برای ویندوز سرور ۲۰۱۶ و قدیمی‌تر)، ZIP، `fullchain.pem`، `privkey.pem`، `cert.pem`، `chain.pem`؛ فایل‌های PEM روی سرور هم در `data/certs/<id>-<domain>/` نوشته می‌شوند تا سرویس‌های دیگر آن را mount کنند
 - تاریخچه تغییر IP، به‌روزرسانی‌ها، گواهی‌ها و خطاها
 - هشدار تلگرام برای تغییر IP و خطا (فقط وقتی رکوردی تازه خراب شود)
+- دو زبان فارسی و انگلیسی برای همهٔ صفحه‌ها، پیام‌ها، تاریخچه و هشدارهای تلگرام؛ با دکمهٔ بالای صفحه عوض می‌شود
 - ورود با رمز، محافظت CSRF، محدودیت تلاش ورود؛ پوسته Mahan / Mahan-Orbit
 
 ## توکن کلودفلر
@@ -48,6 +49,7 @@ docker logs mahan-ddns   # کد راه‌اندازی اولین ورود
 |---|---|---|
 | `PORT` / `HOST` | `8140` / `0.0.0.0` | آدرس پنل |
 | `TZ` | `Asia/Dubai` | منطقه زمانی نمایش |
+| `DEFAULT_LANG` | `fa` | زبان اول نصب تازه (`fa` یا `en`)؛ بعداً از تنظیمات عوض می‌شود |
 | `COOKIE_SECURE` | — | `1` وقتی پنل پشت HTTPS است |
 | `DDNS_ENC_KEY` | فایل `data/secret.key` | کلید Fernet رمزنگاری توکن‌ها |
 

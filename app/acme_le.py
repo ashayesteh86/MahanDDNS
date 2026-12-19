@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.serialization import pkcs12
 
 from . import cloudflare as cf
-from . import db
+from . import db, i18n
 
 log = logging.getLogger("ddns.acme")
 
@@ -283,7 +283,7 @@ def issue(cert_id: int, by: str = "خودکار") -> bool:
                 if not zone_for(d, zones):
                     raise IssueError(f"«{d}» در هیچ‌کدام از زون‌های این توکن نیست")
             env = row["env"]
-            say("اتصال به Let's Encrypt" + (" (آزمایشی)" if env == "staging" else ""))
+            say("اتصال به Let's Encrypt (آزمایشی)" if env == "staging" else "اتصال به Let's Encrypt")
             acme, jwk = _account(env)
             key_pem = new_key(row["key_type"])
             order = acme.new_order(crypto_util.make_csr(key_pem, domains))
@@ -330,8 +330,9 @@ def issue(cert_id: int, by: str = "خودکار") -> bool:
             write_files(fresh)
             say("گواهی گرفته شد؛ اعتبار تا " + info["not_after"][:10])
             db.add_event("cert_issued", label, None, info["not_after"][:10],
-                         ("تمدید" if renewal else "صدور") + f"، توسط {by}" + (" · آزمایشی" if env == "staging" else ""))
-            _notify(f"🔒 Mahan DDNS — گواهی {'تمدید' if renewal else 'صادر'} شد\n{label}\nتا {info['not_after'][:10]}")
+                         (f"تمدید، توسط {by}" if renewal else f"صدور، توسط {by}")
+                         + (" · آزمایشی" if env == "staging" else ""))
+            _notify("🔒", "گواهی تمدید شد" if renewal else "گواهی صادر شد", label, f"تا {info['not_after'][:10]}")
             return True
         except Exception as e:
             msg = (_acme_message(e) if not isinstance(e, IssueError) else str(e))[:500]
@@ -340,7 +341,7 @@ def issue(cert_id: int, by: str = "خودکار") -> bool:
             with db.conn() as c:
                 c.execute("UPDATE certificates SET status='error', last_error=? WHERE id=?", (msg, cert_id))
             db.add_event("cert_error", label, None, None, msg)
-            _notify(f"⚠️ Mahan DDNS — گرفتن گواهی نشد\n{label}\n{msg}")
+            _notify("⚠️", "گرفتن گواهی نشد", label, msg)
             return False
         finally:
             for zone_id, rec_id in created:
@@ -352,12 +353,13 @@ def issue(cert_id: int, by: str = "خودکار") -> bool:
                 say("رکوردهای TXT موقت پاک شد")
 
 
-def _notify(text: str) -> None:
+def _notify(icon: str, title: str, label: str, detail: str) -> None:
     from . import sync
     s = db.get_settings()
     if s.get("notify_cert") == "1":
         host = s.get("server_name") or "server"
-        sync.telegram(text.replace("Mahan DDNS", "Mahan DDNS — " + host, 1))
+        lang = s.get("lang") or "fa"
+        sync.telegram(f"{icon} Mahan DDNS — {host} — {i18n.tr(title, lang)}\n{label}\n{i18n.tr(detail, lang)}")
 
 
 def start(cert_id: int, by: str) -> None:

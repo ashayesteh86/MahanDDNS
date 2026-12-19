@@ -46,3 +46,4 @@ details.menu > summary::-webkit-details-marker { display: none; }
 .menu-item.ltr { text-align: left; }
 .cert-card { overflow: visible; position: relative; z-index: 5; }
 pre.code { margin: 0; padding: .55rem .7rem; background: var(--surface-2); border-radius: .4rem; font-size: .75rem; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; }
+.lang-switch { text-decoration: none; }

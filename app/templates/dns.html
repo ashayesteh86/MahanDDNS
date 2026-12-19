@@ -1,23 +1,23 @@
 {% extends "base.html" %}
-{% block title %}مدیریت DNS · Mahan DDNS{% endblock %}
+{% block title %}{{ _("مدیریت DNS · Mahan DDNS") }}{% endblock %}
 {% block content %}
-<div class="crumbs"><span>مدیریت</span><span>›</span><span>مدیریت DNS</span></div>
-<div class="page-head"><h1 class="page-title">مدیریت DNS</h1>
-  {% if accounts %}<button class="btn" id="reload"><svg width="16" height="16"><use href="#i-sync"/></svg>تازه‌سازی</button>
-  <button class="btn btn-primary" id="new" disabled>رکورد جدید</button>{% endif %}
+<div class="crumbs"><span>{{ _("مدیریت") }}</span><span>›</span><span>{{ _("مدیریت DNS") }}</span></div>
+<div class="page-head"><h1 class="page-title">{{ _("مدیریت DNS") }}</h1>
+  {% if accounts %}<button class="btn" id="reload"><svg width="16" height="16"><use href="#i-sync"/></svg>{{ _("تازه‌سازی") }}</button>
+  <button class="btn btn-primary" id="new" disabled>{{ _("رکورد جدید") }}</button>{% endif %}
 </div>
 {% if not accounts %}
-<div class="card"><div class="empty">اول یک <a href="/accounts" style="color:var(--accent)">توکن کلودفلر</a> اضافه کنید.</div></div>
+<div class="card"><div class="empty">{{ _("اول یک") }} <a href="/accounts" style="color:var(--accent)">{{ _("توکن کلودفلر") }}</a> {{ _("اضافه کنید.") }}</div></div>
 {% else %}
 <div class="flash" id="msg" role="status" hidden></div>
 <div class="card">
   <div class="card-body form-grid">
-    <div><label class="label" for="acc">توکن</label><select class="input" id="acc">{% for a in accounts %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</select></div>
-    <div><label class="label" for="zone">دامنه (زون)</label><select class="input ltr" id="zone"></select></div>
-    <div><label class="label" for="q">جستجو</label><input class="input" id="q" placeholder="نام، مقدار یا توضیح"></div>
+    <div><label class="label" for="acc">{{ _("توکن") }}</label><select class="input" id="acc">{% for a in accounts %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</select></div>
+    <div><label class="label" for="zone">{{ _("دامنه (زون)") }}</label><select class="input ltr" id="zone"></select></div>
+    <div><label class="label" for="q">{{ _("جستجو") }}</label><input class="input" id="q" placeholder="{{ _('نام، مقدار یا توضیح') }}"></div>
   </div>
   <div class="card-body seg" id="types" style="padding-top:0"></div>
-  <div style="overflow-x:auto;border-top:1px solid var(--line)" id="list"><div class="empty">در حال بارگذاری…</div></div>
+  <div style="overflow-x:auto;border-top:1px solid var(--line)" id="list"><div class="empty">{{ _("در حال بارگذاری…") }}</div></div>
 </div>
 
 <dialog class="dlg" id="dlg" aria-labelledby="dlg-t">
@@ -27,21 +27,21 @@
       <div class="flash flash-err" id="f-err" role="alert" hidden></div>
       <div class="hint" id="f-note" hidden></div>
       <div class="form-grid">
-        <div><label class="label" for="f-type">نوع</label><select class="input ltr" id="f-type"></select></div>
-        <div><label class="label" for="f-name">نام («@» یعنی خود دامنه)</label><input class="input ltr" id="f-name" autocomplete="off"></div>
+        <div><label class="label" for="f-type">{{ _("نوع") }}</label><select class="input ltr" id="f-type"></select></div>
+        <div><label class="label" for="f-name">{{ _("نام («@» یعنی خود دامنه)") }}</label><input class="input ltr" id="f-name" autocomplete="off"></div>
       </div>
-      <div id="g-content"><label class="label" for="f-content" id="l-content">مقدار</label><textarea class="input ltr" id="f-content" rows="2" spellcheck="false"></textarea></div>
-      <div id="g-prio"><label class="label" for="f-prio">اولویت</label><input class="input ltr" id="f-prio" type="number" min="0" max="65535"></div>
+      <div id="g-content"><label class="label" for="f-content" id="l-content">{{ _("مقدار") }}</label><textarea class="input ltr" id="f-content" rows="2" spellcheck="false"></textarea></div>
+      <div id="g-prio"><label class="label" for="f-prio">{{ _("اولویت") }}</label><input class="input ltr" id="f-prio" type="number" min="0" max="65535"></div>
       <div class="form-grid" id="g-data"></div>
       <div class="form-grid">
         <div><label class="label" for="f-ttl">TTL</label><select class="input" id="f-ttl"></select></div>
-        <div><label class="label" for="f-comment">توضیح</label><input class="input" id="f-comment" autocomplete="off"></div>
+        <div><label class="label" for="f-comment">{{ _("توضیح") }}</label><input class="input" id="f-comment" autocomplete="off"></div>
       </div>
-      <label class="check" id="g-prox"><input type="checkbox" id="f-prox"> پروکسی کلودفلر (ابر نارنجی)</label>
+      <label class="check" id="g-prox"><input type="checkbox" id="f-prox"> {{ _("پروکسی کلودفلر (ابر نارنجی)") }}</label>
     </div>
     <div class="card-body" style="border-top:1px solid var(--line);display:flex;gap:.5rem">
-      <button class="btn btn-primary" id="f-save">ذخیره در کلودفلر</button>
-      <button class="btn" type="button" id="f-cancel">انصراف</button>
+      <button class="btn btn-primary" id="f-save">{{ _("ذخیره در کلودفلر") }}</button>
+      <button class="btn" type="button" id="f-cancel">{{ _("انصراف") }}</button>
     </div>
   </form>
 </dialog>
@@ -53,24 +53,24 @@
 const CSRF = "{{ csrf }}", $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const NEW_TYPES = ["A", "AAAA", "CNAME", "TXT", "MX", "SRV", "CAA", "NS", "PTR"], PROX = ["A", "AAAA", "CNAME"];
-const TTLS = [[1, "خودکار"], [60, "۱ دقیقه"], [120, "۲ دقیقه"], [300, "۵ دقیقه"], [600, "۱۰ دقیقه"], [1800, "۳۰ دقیقه"], [3600, "۱ ساعت"], [14400, "۴ ساعت"], [43200, "۱۲ ساعت"], [86400, "۱ روز"]];
-const FIELDS = { SRV: [["priority", "اولویت", 0], ["weight", "وزن", 0], ["port", "پورت", ""], ["target", "مقصد", ""]],
-                 CAA: [["flags", "پرچم", 0], ["tag", "برچسب (issue، issuewild، iodef)", "issue"], ["value", "مقدار", ""]] };
+const TTLS = [[1, _("خودکار")], [60, _("۱ دقیقه")], [120, _("۲ دقیقه")], [300, _("۵ دقیقه")], [600, _("۱۰ دقیقه")], [1800, _("۳۰ دقیقه")], [3600, _("۱ ساعت")], [14400, _("۴ ساعت")], [43200, _("۱۲ ساعت")], [86400, _("۱ روز")]];
+const FIELDS = { SRV: [["priority", _("اولویت"), 0], ["weight", _("وزن"), 0], ["port", _("پورت"), ""], ["target", _("مقصد"), ""]],
+                 CAA: [["flags", _("پرچم"), 0], ["tag", _("برچسب (issue، issuewild، iodef)"), "issue"], ["value", _("مقدار"), ""]] };
 const NUM = ["priority", "weight", "port", "flags"];
-const LABEL = { A: "آدرس IPv4", AAAA: "آدرس IPv6", CNAME: "مقصد", TXT: "متن", MX: "سرور ایمیل", NS: "نیم‌سرور", PTR: "نام میزبان" };
+const LABEL = { A: _("آدرس IPv4"), AAAA: _("آدرس IPv6"), CNAME: _("مقصد"), TXT: _("متن"), MX: _("سرور ایمیل"), NS: _("نیم‌سرور"), PTR: _("نام میزبان") };
 let recs = [], type = "", editing = null, loadNo = 0;
 const zoneId = () => zone.value.split("|")[0], zoneName = () => zone.value.split("|")[1] || "";
 const acc = $("acc"), zone = $("zone"), dlg = $("dlg");
 
 async function api(url, body) {
   const r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": CSRF }, body: JSON.stringify(body) } : {});
-  if (r.redirected) { location.href = "/login"; throw new Error("دوباره وارد شوید"); }
+  if (r.redirected) { location.href = "/login"; throw new Error(_("دوباره وارد شوید")); }
   let d; try { d = await r.json(); } catch { throw new Error("HTTP " + r.status); }
   if (!r.ok) throw new Error(d.error || d.detail || "HTTP " + r.status);
   return d;
 }
 function say(text, bad) { const m = $("msg"); m.hidden = !text; m.className = "flash flash-" + (bad ? "err" : "ok"); m.textContent = text || ""; }
-function fail(e) { $("list").innerHTML = '<div class="empty" style="color:var(--st-talk)">خطا: ' + esc(e.message) + "</div>"; }
+function fail(e) { $("list").innerHTML = '<div class="empty" style="color:var(--st-talk)">' + _("خطا: {0}", esc(e.message)) + "</div>"; }
 
 async function loadZones() {
   zone.innerHTML = ""; $("new").disabled = true;
@@ -78,14 +78,14 @@ async function loadZones() {
     const d = await api("/api/zones?account=" + acc.value);
     for (const z of d.zones) zone.add(new Option(z.name, z.id + "|" + z.name));
     const last = localStorage.getItem("dns.zone"); if ([...zone.options].some(o => o.value === last)) zone.value = last;
-    if (!d.zones.length) { $("list").innerHTML = '<div class="empty">دامنه‌ای در دسترس این توکن نیست</div>'; return; }
+    if (!d.zones.length) { $("list").innerHTML = '<div class="empty">' + _("دامنه‌ای در دسترس این توکن نیست") + '</div>'; return; }
     await load();
   } catch (e) { fail(e); }
 }
 async function load() {
   if (!zone.value) return;
   const n = ++loadNo; recs = []; $("new").disabled = true; $("types").innerHTML = "";
-  $("list").innerHTML = '<div class="empty">در حال خواندن رکوردها از کلودفلر…</div>';
+  $("list").innerHTML = '<div class="empty">' + _("در حال خواندن رکوردها از کلودفلر…") + '</div>';
   try {
     const d = await api(`/api/records?account=${acc.value}&zone_id=${encodeURIComponent(zoneId())}`);
     if (n !== loadNo) return;  // the user already picked another zone
@@ -95,69 +95,69 @@ async function load() {
 function render() {
   const count = {}; for (const r of recs) count[r.type] = (count[r.type] || 0) + 1;
   if (type && !count[type]) type = "";
-  $("types").innerHTML = [["", "همه", recs.length], ...Object.keys(count).sort().map(t => [t, t, count[t]])]
+  $("types").innerHTML = [["", _("همه"), recs.length], ...Object.keys(count).sort().map(t => [t, t, count[t]])]
     .map(([v, l, c]) => `<button type="button" data-type="${esc(v)}" aria-pressed="${v === type}">${esc(l)} (${c})</button>`).join("");
   const q = $("q").value.trim().toLowerCase();
   const rows = recs.filter(r => (!type || r.type === type) && (!q || (r.name + " " + r.content + " " + r.comment).toLowerCase().includes(q)));
-  if (!rows.length) { $("list").innerHTML = '<div class="empty">رکوردی پیدا نشد</div>'; return; }
-  $("list").innerHTML = '<table class="grid-table"><thead><tr><th>نوع</th><th>نام</th><th>مقدار</th><th>پروکسی</th><th>TTL</th><th></th></tr></thead><tbody>' + rows.map(r =>
+  if (!rows.length) { $("list").innerHTML = '<div class="empty">' + _("رکوردی پیدا نشد") + '</div>'; return; }
+  $("list").innerHTML = '<table class="grid-table"><thead><tr><th>' + _("نوع") + '</th><th>' + _("نام") + '</th><th>' + _("مقدار") + '</th><th>' + _("پروکسی") + '</th><th>TTL</th><th></th></tr></thead><tbody>' + rows.map(r =>
     `<tr><td>${esc(r.type)}</td>
      <td><span class="ip">${esc(r.name)}</span>${r.managed ? ' <span class="chip" style="background:var(--st-idle-soft);color:var(--st-idle)">DDNS</span>' : ""}${r.comment ? `<div class="muted" style="font-size:.75rem">${esc(r.comment)}</div>` : ""}</td>
      <td><div class="ip clip" title="${esc(r.content)}">${r.type === "MX" ? esc(r.priority) + " " : ""}${esc(r.content)}</div></td>
-     <td>${r.proxied ? "☁️ روشن" : PROX.includes(r.type) ? "خاموش" : "—"}</td><td class="num">${r.ttl === 1 ? "خودکار" : esc(r.ttl)}</td>
-     <td><div class="row-actions"><button class="btn btn-sm" data-edit="${esc(r.id)}">ویرایش</button><button class="btn btn-sm btn-danger" data-del="${esc(r.id)}">حذف</button></div></td></tr>`).join("") + "</tbody></table>";
+     <td>${r.proxied ? _("☁️ روشن") : PROX.includes(r.type) ? _("خاموش") : "—"}</td><td class="num">${r.ttl === 1 ? _("خودکار") : esc(r.ttl)}</td>
+     <td><div class="row-actions"><button class="btn btn-sm" data-edit="${esc(r.id)}">${_("ویرایش")}</button><button class="btn btn-sm btn-danger" data-del="${esc(r.id)}">${_("حذف")}</button></div></td></tr>`).join("") + "</tbody></table>";
 }
 
 function fields() {
   const t = $("f-type").value, r = editing, named = FIELDS[t], raw = !named && r && r.data && Object.keys(r.data).length;
   $("g-content").hidden = !!(named || raw); $("g-prio").hidden = t !== "MX"; $("g-prox").hidden = !PROX.includes(t);
-  $("l-content").textContent = LABEL[t] || "مقدار";
+  $("l-content").textContent = LABEL[t] || _("مقدار");
   $("g-data").hidden = !(named || raw);
   $("g-data").innerHTML = named ? named.map(([k, l, d]) => `<div><label class="label" for="d-${k}">${l}</label><input class="input ltr" id="d-${k}" data-k="${k}" ${NUM.includes(k) ? 'type="number" min="0" max="65535"' : ""} value="${esc(r && r.data ? r.data[k] : d)}"></div>`).join("")
-    : raw ? `<div><label class="label" for="d-raw">داده رکورد (JSON)</label><textarea class="input ltr" id="d-raw" rows="6" spellcheck="false">${esc(JSON.stringify(r.data, null, 2))}</textarea></div>` : "";
+    : raw ? `<div><label class="label" for="d-raw">${_("داده رکورد (JSON)")}</label><textarea class="input ltr" id="d-raw" rows="6" spellcheck="false">${esc(JSON.stringify(r.data, null, 2))}</textarea></div>` : "";
   ttlState();
 }
 function ttlState() { const p = PROX.includes($("f-type").value) && $("f-prox").checked; $("f-ttl").disabled = p; if (p) $("f-ttl").value = "1"; }
 function openForm(r) {
   editing = r; $("f-err").hidden = true;
-  $("dlg-t").textContent = r ? "ویرایش رکورد" : "رکورد جدید در " + zoneName();
+  $("dlg-t").textContent = r ? _("ویرایش رکورد") : _("رکورد جدید در {0}", zoneName());
   $("f-type").innerHTML = ""; for (const t of r ? [r.type] : NEW_TYPES) $("f-type").add(new Option(t, t));
   if (!r && NEW_TYPES.includes(type)) $("f-type").value = type;
   $("f-type").disabled = !!r;
   $("f-ttl").innerHTML = ""; for (const [v, l] of TTLS) $("f-ttl").add(new Option(l, v));
-  const ttl = r ? r.ttl : 1; if (!TTLS.some(x => x[0] === ttl)) $("f-ttl").add(new Option(ttl + " ثانیه", ttl));
+  const ttl = r ? r.ttl : 1; if (!TTLS.some(x => x[0] === ttl)) $("f-ttl").add(new Option(_("{0} ثانیه", ttl), ttl));
   $("f-ttl").value = ttl; $("f-name").value = r ? (r.name === zoneName() ? "@" : r.name) : "";
   $("f-content").value = r ? r.content : ""; $("f-prio").value = r ? r.priority ?? 10 : 10;
   $("f-comment").value = r ? r.comment : ""; $("f-prox").checked = !!(r && r.proxied);
   const lock = !!(r && r.managed), tunnel = r && /\.cfargotunnel\.com$/.test(r.content);
   $("f-name").disabled = $("f-content").disabled = lock;
   $("f-note").hidden = !(lock || tunnel);
-  $("f-note").textContent = lock ? "نام و IP این رکورد را DDNS نگه می‌دارد. برای تغییر دستی، اول آن را در «رکوردهای DDNS» حذف کنید." : "این رکورد به Cloudflare Tunnel وصل است؛ با تغییر مقدار یا خاموش کردن پروکسی، سرویس پشت آن از دسترس خارج می‌شود.";
+  $("f-note").textContent = lock ? _("نام و IP این رکورد را DDNS نگه می‌دارد. برای تغییر دستی، اول آن را در «رکوردهای DDNS» حذف کنید.") : _("این رکورد به Cloudflare Tunnel وصل است؛ با تغییر مقدار یا خاموش کردن پروکسی، سرویس پشت آن از دسترس خارج می‌شود.");
   fields(); dlg.showModal();
 }
 $("f").onsubmit = async e => {
   e.preventDefault(); const t = $("f-type").value, err = m => { $("f-err").textContent = m; $("f-err").hidden = false; };
   const b = { account: acc.value, zone_id: zoneId(), type: t, name: $("f-name").value, ttl: +$("f-ttl").value, comment: $("f-comment").value, proxied: $("f-prox").checked };
-  if (!b.name.trim()) return err("نام رکورد را وارد کنید؛ برای خود دامنه @ بزنید");
-  if ($("d-raw")) { try { b.data = JSON.parse($("d-raw").value); } catch { return err("JSON درست نیست"); } }
+  if (!b.name.trim()) return err(_("نام رکورد را وارد کنید؛ برای خود دامنه @ بزنید"));
+  if ($("d-raw")) { try { b.data = JSON.parse($("d-raw").value); } catch { return err(_("JSON درست نیست")); } }
   else if (FIELDS[t]) {
     b.data = {};
-    for (const i of $("g-data").querySelectorAll("[data-k]")) { const v = i.value.trim(); if (!v) return err("همه خانه‌ها را پر کنید"); b.data[i.dataset.k] = NUM.includes(i.dataset.k) ? +v : v; }
+    for (const i of $("g-data").querySelectorAll("[data-k]")) { const v = i.value.trim(); if (!v) return err(_("همه خانه‌ها را پر کنید")); b.data[i.dataset.k] = NUM.includes(i.dataset.k) ? +v : v; }
   } else { b.content = $("f-content").value; if (t === "MX") b.priority = $("f-prio").value; }
   if (editing) b.modified_on = editing.modified_on;
   $("f-save").disabled = true;
-  try { await api(editing ? "/api/dns/" + editing.id : "/api/dns", b); dlg.close(); say(editing ? "رکورد در کلودفلر ویرایش شد" : "رکورد در کلودفلر ساخته شد"); await load(); }
+  try { await api(editing ? "/api/dns/" + editing.id : "/api/dns", b); dlg.close(); say(editing ? _("رکورد در کلودفلر ویرایش شد") : _("رکورد در کلودفلر ساخته شد")); await load(); }
   catch (x) { err(x.message); } finally { $("f-save").disabled = false; }
 };
 $("list").onclick = async e => {
   const b = e.target.closest("button"); if (!b) return;
   const r = recs.find(x => x.id === (b.dataset.edit || b.dataset.del)); if (!r) return;
   if (b.dataset.edit) return openForm(r);
-  if (r.managed) return say(`${r.name} زیر DDNS است؛ اول آن را در «رکوردهای DDNS» حذف کنید.`, true);
-  if (!confirm(`این رکورد برای همیشه از کلودفلر حذف شود؟\n\n${r.type}  ${r.name}\n${r.content}`)) return;
+  if (r.managed) return say(_("{0} زیر DDNS است؛ اول آن را در «رکوردهای DDNS» حذف کنید.", r.name), true);
+  if (!confirm(_("این رکورد برای همیشه از کلودفلر حذف شود؟") + `\n\n${r.type}  ${r.name}\n${r.content}`)) return;
   b.disabled = true;
-  try { await api(`/api/dns/${r.id}/delete`, { account: acc.value, zone_id: zoneId() }); say("رکورد از کلودفلر حذف شد"); await load(); }
-  catch (x) { say("حذف نشد: " + x.message, true); b.disabled = false; }
+  try { await api(`/api/dns/${r.id}/delete`, { account: acc.value, zone_id: zoneId() }); say(_("رکورد از کلودفلر حذف شد")); await load(); }
+  catch (x) { say(_("حذف نشد: {0}", x.message), true); b.disabled = false; }
 };
 $("types").onclick = e => { const b = e.target.closest("button"); if (b) { type = b.dataset.type; render(); } };
 $("q").oninput = render; $("f-type").onchange = fields; $("f-prox").onchange = ttlState; $("f-cancel").onclick = () => dlg.close();

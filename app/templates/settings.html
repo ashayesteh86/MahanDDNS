@@ -1,49 +1,50 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="crumbs"><span>مدیریت</span><span>›</span><span>تنظیمات</span></div>
-<div class="page-head"><h1 class="page-title">تنظیمات</h1></div>
+<div class="crumbs"><span>{{ _("مدیریت") }}</span><span>›</span><span>{{ _("تنظیمات") }}</span></div>
+<div class="page-head"><h1 class="page-title">{{ _("تنظیمات") }}</h1></div>
 
 <form class="card" method="post" action="/settings">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
-  <div class="card-head"><h2 class="card-title">بررسی IP</h2></div>
+  <div class="card-head"><h2 class="card-title">{{ _("بررسی IP") }}</h2></div>
   <div class="card-body">
     <div class="form-grid">
-      <div><label class="label" for="iv">فاصله بررسی (ثانیه)</label><input class="input num ltr" id="iv" type="number" name="interval" min="60" max="86400" value="{{ s.interval }}"><div class="hint">حداقل ۶۰. IP هر بار بررسی می‌شود؛ کلودفلر فقط وقتی تغییری باشد صدا زده می‌شود.</div></div>
-      <div><label class="label" for="vi">بازبینی رکوردها در کلودفلر (ثانیه)</label><input class="input num ltr" id="vi" type="number" name="verify_interval" min="300" value="{{ s.verify_interval }}"><div class="hint">اگر کسی دستی رکورد را عوض کند، حداکثر بعد از این مدت درست می‌شود.</div></div>
-      <div><label class="label" for="sn">نام سرور (در پیام‌ها)</label><input class="input" id="sn" name="server_name" value="{{ s.server_name or '' }}" placeholder="Production"></div>
+      <div><label class="label" for="iv">{{ _("فاصله بررسی (ثانیه)") }}</label><input class="input num ltr" id="iv" type="number" name="interval" min="60" max="86400" value="{{ s.interval }}"><div class="hint">{{ _("حداقل ۶۰. IP هر بار بررسی می‌شود؛ کلودفلر فقط وقتی تغییری باشد صدا زده می‌شود.") }}</div></div>
+      <div><label class="label" for="vi">{{ _("بازبینی رکوردها در کلودفلر (ثانیه)") }}</label><input class="input num ltr" id="vi" type="number" name="verify_interval" min="300" value="{{ s.verify_interval }}"><div class="hint">{{ _("اگر کسی دستی رکورد را عوض کند، حداکثر بعد از این مدت درست می‌شود.") }}</div></div>
+      <div><label class="label" for="sn">{{ _("نام سرور (در پیام‌ها)") }}</label><input class="input" id="sn" name="server_name" value="{{ s.server_name or '' }}" placeholder="Production"></div>
+      <div><label class="label" for="lg">{{ _("زبان پیش‌فرض و پیام‌های تلگرام") }}</label><select class="input" id="lg" name="lang">{% for k, v in LANGS.items() %}<option value="{{ k }}" {% if s.lang==k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select><div class="hint">{{ _("هر کس زبان خودش را با دکمهٔ بالای صفحه عوض می‌کند.") }}</div></div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:1.25rem;margin-top:.9rem">
-      <label class="check"><input type="checkbox" name="ipv4_enabled" value="1" {% if s.ipv4_enabled=='1' %}checked{% endif %}> بررسی IPv4</label>
-      <label class="check"><input type="checkbox" name="ipv6_enabled" value="1" {% if s.ipv6_enabled=='1' %}checked{% endif %}> بررسی IPv6</label>
+      <label class="check"><input type="checkbox" name="ipv4_enabled" value="1" {% if s.ipv4_enabled=='1' %}checked{% endif %}> {{ _("بررسی IPv4") }}</label>
+      <label class="check"><input type="checkbox" name="ipv6_enabled" value="1" {% if s.ipv6_enabled=='1' %}checked{% endif %}> {{ _("بررسی IPv6") }}</label>
     </div>
   </div>
-  <div class="card-head" style="border-top:1px solid var(--line)"><h2 class="card-title">هشدار تلگرام</h2></div>
+  <div class="card-head" style="border-top:1px solid var(--line)"><h2 class="card-title">{{ _("هشدار تلگرام") }}</h2></div>
   <div class="card-body">
     <div class="form-grid">
-      <div><label class="label" for="tt">توکن ربات</label><input class="input ltr" id="tt" name="telegram_token" type="password" autocomplete="off" placeholder="{% if s.telegram_token %}ذخیره شده — برای تغییر وارد کنید، - برای حذف{% else %}123456:ABC…{% endif %}"></div>
+      <div><label class="label" for="tt">{{ _("توکن ربات") }}</label><input class="input ltr" id="tt" name="telegram_token" type="password" autocomplete="off" placeholder="{% if s.telegram_token %}{{ _("ذخیره شده — برای تغییر وارد کنید، - برای حذف") }}{% else %}123456:ABC…{% endif %}"></div>
       <div><label class="label" for="tc">Chat ID</label><input class="input ltr" id="tc" name="telegram_chat" value="{{ s.telegram_chat }}" placeholder="-100…"></div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:1.25rem;margin-top:.9rem">
-      <label class="check"><input type="checkbox" name="notify_change" value="1" {% if s.notify_change=='1' %}checked{% endif %}> وقتی IP رکوردی عوض شد</label>
-      <label class="check"><input type="checkbox" name="notify_error" value="1" {% if s.notify_error=='1' %}checked{% endif %}> وقتی رکوردی خطا داد</label>
+      <label class="check"><input type="checkbox" name="notify_change" value="1" {% if s.notify_change=='1' %}checked{% endif %}> {{ _("وقتی IP رکوردی عوض شد") }}</label>
+      <label class="check"><input type="checkbox" name="notify_error" value="1" {% if s.notify_error=='1' %}checked{% endif %}> {{ _("وقتی رکوردی خطا داد") }}</label>
     </div>
   </div>
   <div class="card-body" style="border-top:1px solid var(--line);display:flex;gap:.5rem;flex-wrap:wrap">
-    <button class="btn btn-primary">ذخیره تنظیمات</button>
-    <button class="btn" formaction="/settings/telegram-test" formnovalidate {% if not s.telegram_token %}disabled title="اول توکن ربات را ذخیره کنید"{% endif %}>ارسال پیام آزمایشی</button>
+    <button class="btn btn-primary">{{ _("ذخیره تنظیمات") }}</button>
+    <button class="btn" formaction="/settings/telegram-test" formnovalidate {% if not s.telegram_token %}disabled title="{{ _('اول توکن ربات را ذخیره کنید') }}"{% endif %}>{{ _("ارسال پیام آزمایشی") }}</button>
   </div>
 </form>
 
 <form class="card" method="post" action="/settings/password" style="margin-top:1rem">
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
-  <div class="card-head"><h2 class="card-title">تغییر رمز</h2></div>
+  <div class="card-head"><h2 class="card-title">{{ _("تغییر رمز") }}</h2></div>
   <div class="card-body">
     <div class="form-grid">
-      <div><label class="label" for="c">رمز فعلی</label><input class="input ltr" id="c" type="password" name="current" autocomplete="current-password" required></div>
-      <div><label class="label" for="n1">رمز جدید</label><input class="input ltr" id="n1" type="password" name="new" minlength="8" autocomplete="new-password" required></div>
-      <div><label class="label" for="n2">تکرار رمز جدید</label><input class="input ltr" id="n2" type="password" name="new2" minlength="8" autocomplete="new-password" required></div>
+      <div><label class="label" for="c">{{ _("رمز فعلی") }}</label><input class="input ltr" id="c" type="password" name="current" autocomplete="current-password" required></div>
+      <div><label class="label" for="n1">{{ _("رمز جدید") }}</label><input class="input ltr" id="n1" type="password" name="new" minlength="8" autocomplete="new-password" required></div>
+      <div><label class="label" for="n2">{{ _("تکرار رمز جدید") }}</label><input class="input ltr" id="n2" type="password" name="new2" minlength="8" autocomplete="new-password" required></div>
     </div>
-    <div style="margin-top:.9rem"><button class="btn">تغییر رمز</button></div>
+    <div style="margin-top:.9rem"><button class="btn">{{ _("تغییر رمز") }}</button></div>
   </div>
 </form>
 {% endblock %}

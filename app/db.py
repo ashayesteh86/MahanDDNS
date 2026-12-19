@@ -63,6 +63,7 @@ DEFAULTS = {
     "acme_email": "",
     "renew_days": "30",
     "notify_cert": "1",
+    "lang": "en" if os.environ.get("DEFAULT_LANG", "").lower() == "en" else "fa",
 }
 
 

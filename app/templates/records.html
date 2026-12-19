@@ -1,64 +1,64 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="crumbs"><span>مدیریت</span><span>›</span><span>رکوردهای DDNS</span></div>
+<div class="crumbs"><span>{{ _("مدیریت") }}</span><span>›</span><span>{{ _("رکوردهای DDNS") }}</span></div>
 <div class="page-head">
-  <h1 class="page-title">رکوردهای DDNS</h1>
-  <form method="post" action="/sync"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="next" value="/records"><button class="btn" data-busy="در حال همگام‌سازی…"><svg width="16" height="16"><use href="#i-sync"/></svg>همگام‌سازی همه</button></form>
+  <h1 class="page-title">{{ _("رکوردهای DDNS") }}</h1>
+  <form method="post" action="/sync"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="next" value="/records"><button class="btn" data-busy="{{ _('در حال همگام‌سازی…') }}"><svg width="16" height="16"><use href="#i-sync"/></svg>{{ _("همگام‌سازی همه") }}</button></form>
 </div>
 
 {% if accounts %}
 <div class="card">
-  <div class="card-head"><h2 class="card-title">افزودن رکورد</h2></div>
+  <div class="card-head"><h2 class="card-title">{{ _("افزودن رکورد") }}</h2></div>
   <form class="card-body" method="post" action="/records" id="add">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <div class="form-grid">
-      <div><label class="label" for="acc">توکن</label><select class="input" id="acc" name="account_id">{% for a in accounts %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</select></div>
-      <div><label class="label" for="zone">دامنه (زون)</label><select class="input ltr" id="zone" name="zone" required><option value="">در حال بارگذاری…</option></select></div>
-      <div><label class="label" for="name">نام رکورد</label><input class="input ltr" id="name" name="name" value="@" required><div class="hint">«@» یعنی خود دامنه؛ مثلاً <span class="ltr">vpn</span> → <span class="ltr" id="preview">—</span></div></div>
-      <div><label class="label" for="ttl">TTL</label><select class="input" id="ttl" name="ttl"><option value="1">خودکار</option><option value="60">۱ دقیقه</option><option value="120">۲ دقیقه</option><option value="300">۵ دقیقه</option><option value="3600">۱ ساعت</option></select></div>
+      <div><label class="label" for="acc">{{ _("توکن") }}</label><select class="input" id="acc" name="account_id">{% for a in accounts %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</select></div>
+      <div><label class="label" for="zone">{{ _("دامنه (زون)") }}</label><select class="input ltr" id="zone" name="zone" required><option value="">{{ _("در حال بارگذاری…") }}</option></select></div>
+      <div><label class="label" for="name">{{ _("نام رکورد") }}</label><input class="input ltr" id="name" name="name" value="@" required><div class="hint">{{ _("«@» یعنی خود دامنه؛ مثلاً") }} <span class="ltr">vpn</span> → <span class="ltr" id="preview">—</span></div></div>
+      <div><label class="label" for="ttl">TTL</label><select class="input" id="ttl" name="ttl"><option value="1">{{ _("خودکار") }}</option><option value="60">{{ _("۱ دقیقه") }}</option><option value="120">{{ _("۲ دقیقه") }}</option><option value="300">{{ _("۵ دقیقه") }}</option><option value="3600">{{ _("۱ ساعت") }}</option></select></div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:1.25rem;margin-top:.9rem">
       <label class="check"><input type="checkbox" name="type_a" value="1" checked> A (IPv4)</label>
       <label class="check"><input type="checkbox" name="type_aaaa" value="1" {% if s.public_ipv6 %}checked{% endif %}> AAAA (IPv6)</label>
-      <label class="check"><input type="checkbox" name="proxied" value="1"> پروکسی کلودفلر (ابر نارنجی)</label>
-      <label class="check"><input type="checkbox" name="create_missing" value="1" checked> اگر نبود، بساز</label>
+      <label class="check"><input type="checkbox" name="proxied" value="1"> {{ _("پروکسی کلودفلر (ابر نارنجی)") }}</label>
+      <label class="check"><input type="checkbox" name="create_missing" value="1" checked> {{ _("اگر نبود، بساز") }}</label>
     </div>
-    <p class="hint">اگر رکورد از قبل در کلودفلر هست، فقط IP آن عوض می‌شود. برای SIP، VPN و سرویس‌های غیر وب پروکسی را خاموش بگذارید.</p>
-    <div style="margin-top:.9rem"><button class="btn btn-primary" data-busy="در حال افزودن…">افزودن و همگام‌سازی</button></div>
+    <p class="hint">{{ _("اگر رکورد از قبل در کلودفلر هست، فقط IP آن عوض می‌شود. برای SIP، VPN و سرویس‌های غیر وب پروکسی را خاموش بگذارید.") }}</p>
+    <div style="margin-top:.9rem"><button class="btn btn-primary" data-busy="{{ _('در حال افزودن…') }}">{{ _("افزودن و همگام‌سازی") }}</button></div>
   </form>
 </div>
 <form class="card" method="post" action="/records/import" id="cfcard" style="margin-top:1rem;overflow-x:auto" hidden>
   <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="account_id" id="imp-acc"><input type="hidden" name="zone" id="imp-zone">
   <div class="card-head">
-    <h2 class="card-title">رکوردهای موجود در کلودفلر <span class="muted num" id="cf-count" style="font-weight:400;font-size:.8rem"></span></h2>
-    <input class="input" id="cf-q" placeholder="جستجو…" style="max-width:14rem">
-    <a class="btn btn-sm" href="/dns">همه نوع‌ها و ویرایش دستی</a>
-    <button class="btn btn-primary btn-sm" id="imp-btn" disabled data-busy="در حال افزودن…">افزودن انتخاب‌شده‌ها به DDNS</button>
+    <h2 class="card-title">{{ _("رکوردهای موجود در کلودفلر") }} <span class="muted num" id="cf-count" style="font-weight:400;font-size:.8rem"></span></h2>
+    <input class="input" id="cf-q" placeholder="{{ _('جستجو…') }}" style="max-width:14rem">
+    <a class="btn btn-sm" href="/dns">{{ _("همه نوع‌ها و ویرایش دستی") }}</a>
+    <button class="btn btn-primary btn-sm" id="imp-btn" disabled data-busy="{{ _('در حال افزودن…') }}">{{ _("افزودن انتخاب‌شده‌ها به DDNS") }}</button>
   </div>
-  <div class="hint" style="padding:.5rem 1.25rem 0">رکوردهای A و AAAA را می‌توان به DDNS سپرد؛ بعد از افزودن، IP آن‌ها با IP عمومی همین سرور یکی می‌شود.</div>
+  <div class="hint" style="padding:.5rem 1.25rem 0">{{ _("رکوردهای A و AAAA را می‌توان به DDNS سپرد؛ بعد از افزودن، IP آن‌ها با IP عمومی همین سرور یکی می‌شود.") }}</div>
   <div id="cf-body"><div class="empty">…</div></div>
 </form>
 {% else %}
-<div class="card"><div class="empty">اول یک <a href="/accounts" style="color:var(--accent)">توکن کلودفلر</a> اضافه کنید.</div></div>
+<div class="card"><div class="empty">{{ _("اول یک") }} <a href="/accounts" style="color:var(--accent)">{{ _("توکن کلودفلر") }}</a> {{ _("اضافه کنید.") }}</div></div>
 {% endif %}
 
 <div class="card" style="margin-top:1rem;overflow-x:auto">
-  <div class="card-head"><h2 class="card-title">رکوردها</h2></div>
+  <div class="card-head"><h2 class="card-title">{{ _("رکوردها") }}</h2></div>
   {% if recs %}
-  <table class="grid-table"><thead><tr><th>نام</th><th>نوع</th><th>IP فعلی</th><th>پروکسی</th><th>وضعیت</th><th>آخرین همگام‌سازی</th><th></th></tr></thead><tbody>
+  <table class="grid-table"><thead><tr><th>{{ _("نام") }}</th><th>{{ _("نوع") }}</th><th>{{ _("IP فعلی") }}</th><th>{{ _("پروکسی") }}</th><th>{{ _("وضعیت") }}</th><th>{{ _("آخرین همگام‌سازی") }}</th><th></th></tr></thead><tbody>
   {% for r in recs %}{% set st = r.status if r.enabled else 'off' %}
     <tr><td><span class="ip">{{ r.name }}</span><div class="muted" style="font-size:.75rem">{{ r.account_name }}</div></td>
     <td>{{ r.type }}</td><td class="ip">{{ r.last_ip or '—' }}</td>
-    <td><form method="post" action="/records/{{ r.id }}/toggle"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="field" value="proxied"><button class="btn btn-sm" title="تغییر پروکسی">{% if r.proxied %}☁️ روشن{% else %}خاموش{% endif %}</button></form></td>
-    <td><span class="chip" style="background:var(--st-{{ STATUS[st][1] }}-soft);color:var(--st-{{ STATUS[st][1] }})">{{ STATUS[st][0] }}</span>{% if r.last_error and st=='error' %}<div class="err-text">{{ r.last_error }}</div>{% endif %}</td>
+    <td><form method="post" action="/records/{{ r.id }}/toggle"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="field" value="proxied"><button class="btn btn-sm" title="{{ _('تغییر پروکسی') }}">{% if r.proxied %}{{ _("☁️ روشن") }}{% else %}{{ _("خاموش") }}{% endif %}</button></form></td>
+    <td><span class="chip" style="background:var(--st-{{ STATUS[st][1] }}-soft);color:var(--st-{{ STATUS[st][1] }})">{{ _(STATUS[st][0]) }}</span>{% if r.last_error and st=='error' %}<div class="err-text">{{ _(r.last_error) }}</div>{% endif %}</td>
     <td class="muted num">{{ r.last_sync|t }}</td>
     <td><div class="row-actions">
-      <form method="post" action="/sync"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="record_id" value="{{ r.id }}"><input type="hidden" name="next" value="/records"><button class="btn btn-sm" title="همگام‌سازی این رکورد" data-busy="…"><svg width="14" height="14"><use href="#i-sync"/></svg></button></form>
-      <form method="post" action="/records/{{ r.id }}/toggle"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="field" value="enabled"><button class="btn btn-sm">{% if r.enabled %}توقف{% else %}فعال‌سازی{% endif %}</button></form>
-      <form method="post" action="/records/{{ r.id }}/delete" data-confirm="{{ r.name }} ({{ r.type }}) از پنل حذف شود؟ رکورد در کلودفلر باقی می‌ماند."><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm btn-danger">حذف</button></form>
+      <form method="post" action="/sync"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="record_id" value="{{ r.id }}"><input type="hidden" name="next" value="/records"><button class="btn btn-sm" title="{{ _('همگام‌سازی این رکورد') }}" data-busy="…"><svg width="14" height="14"><use href="#i-sync"/></svg></button></form>
+      <form method="post" action="/records/{{ r.id }}/toggle"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="field" value="enabled"><button class="btn btn-sm">{% if r.enabled %}{{ _("توقف") }}{% else %}{{ _("فعال‌سازی") }}{% endif %}</button></form>
+      <form method="post" action="/records/{{ r.id }}/delete" data-confirm="{{ _('{0} ({1}) از پنل حذف شود؟ رکورد در کلودفلر باقی می‌ماند.', r.name, r.type) }}"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm btn-danger">{{ _("حذف") }}</button></form>
     </div></td></tr>
   {% endfor %}</tbody></table>
-  {% else %}<div class="empty">رکوردی تعریف نشده</div>{% endif %}
+  {% else %}<div class="empty">{{ _("رکوردی تعریف نشده") }}</div>{% endif %}
 </div>
 {% endblock %}
 {% block scripts %}
@@ -71,13 +71,13 @@ function preview() {
 }
 async function loadZones() {
   if (!acc) return;
-  zone.innerHTML = '<option value="">در حال بارگذاری…</option>';
+  zone.innerHTML = '<option value="">' + _("در حال بارگذاری…") + '</option>';
   try {
     const r = await fetch("/api/zones?account=" + acc.value), d = await r.json();
     if (d.error) throw new Error(d.error);
-    zone.innerHTML = d.zones.length ? "" : '<option value="">زونی در دسترس این توکن نیست</option>';
+    zone.innerHTML = d.zones.length ? "" : '<option value="">' + _("زونی در دسترس این توکن نیست") + '</option>';
     for (const z of d.zones) { const o = document.createElement("option"); o.value = z.id + "|" + z.name; o.textContent = z.name; zone.appendChild(o); }
-  } catch (e) { zone.innerHTML = '<option value="">خطا: ' + e.message.replace(/</g, "&lt;") + "</option>"; }
+  } catch (e) { zone.innerHTML = '<option value="">' + _("خطا: {0}", esc(e.message)) + "</option>"; }
   preview();
 }
 const cfCard = document.getElementById("cfcard"), cfBody = document.getElementById("cf-body"), cfQ = document.getElementById("cf-q"),
@@ -89,44 +89,44 @@ function renderRecords() {
   const q = cfQ.value.trim().toLowerCase();
   const rows = cfData.records.filter(r => (r.type === "A" || r.type === "AAAA") && (!q || r.name.includes(q) || r.content.includes(q)));
   const nA = cfData.records.filter(r => r.type === "A" || r.type === "AAAA").length;
-  cfCount.textContent = `(${nA} رکورد A/AAAA از ${cfData.records.length})`;
-  if (!rows.length) { cfBody.innerHTML = '<div class="empty">رکوردی پیدا نشد</div>'; return updateBtn(); }
-  let h = '<table class="grid-table"><thead><tr><th></th><th>نام</th><th>نوع</th><th>مقدار</th><th>پروکسی</th><th>TTL</th><th>وضعیت</th></tr></thead><tbody>';
+  cfCount.textContent = _("({0} رکورد A/AAAA از {1})", nA, cfData.records.length);
+  if (!rows.length) { cfBody.innerHTML = '<div class="empty">' + _("رکوردی پیدا نشد") + '</div>'; return updateBtn(); }
+  let h = '<table class="grid-table"><thead><tr><th></th><th>' + _("نام") + '</th><th>' + _("نوع") + '</th><th>' + _("مقدار") + '</th><th>' + _("پروکسی") + '</th><th>TTL</th><th>' + _("وضعیت") + '</th></tr></thead><tbody>';
   for (const r of rows) {
     const can = (r.type === "A" || r.type === "AAAA") && !r.managed;
     const mine = r.type === "A" ? cfData.ipv4 : r.type === "AAAA" ? cfData.ipv6 : "";
     let st = "";
-    if (r.managed) st = '<span class="chip" style="background:var(--st-idle-soft);color:var(--st-idle)">در DDNS</span>';
-    else if (mine && r.content === mine) st = '<span class="chip" style="background:var(--accent-soft);color:var(--accent)">همین سرور</span>';
+    if (r.managed) st = '<span class="chip" style="background:var(--st-idle-soft);color:var(--st-idle)">' + _("در DDNS") + '</span>';
+    else if (mine && r.content === mine) st = '<span class="chip" style="background:var(--accent-soft);color:var(--accent)">' + _("همین سرور") + '</span>';
     const val = `${r.id}|${r.type}|${r.name}|${r.proxied ? 1 : 0}|${r.ttl}`;
-    h += `<tr><td>${can ? `<input type="checkbox" name="pick" value="${esc(val)}" aria-label="انتخاب ${esc(r.name)}">` : ""}</td>
+    h += `<tr><td>${can ? `<input type="checkbox" name="pick" value="${esc(val)}" aria-label="${_("انتخاب {0}", esc(r.name))}">` : ""}</td>
       <td class="ip">${esc(r.name)}</td><td>${esc(r.type)}</td><td class="ip" style="max-width:22rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.content)}">${esc(r.content)}</td>
-      <td>${r.proxied ? "☁️" : "—"}</td><td class="num">${r.ttl === 1 ? "خودکار" : r.ttl}</td><td>${st}</td></tr>`;
+      <td>${r.proxied ? "☁️" : "—"}</td><td class="num">${r.ttl === 1 ? _("خودکار") : r.ttl}</td><td>${st}</td></tr>`;
   }
   cfBody.innerHTML = h + "</tbody></table>";
   updateBtn();
 }
 function updateBtn() {
   const n = cfCard.querySelectorAll('input[name="pick"]:checked').length;
-  impBtn.disabled = !n; impBtn.textContent = n ? `افزودن ${n} رکورد به DDNS` : "افزودن انتخاب‌شده‌ها به DDNS";
+  impBtn.disabled = !n; impBtn.textContent = n ? _("افزودن {0} رکورد به DDNS", n) : _("افزودن انتخاب‌شده‌ها به DDNS");
 }
 async function loadRecords() {
   if (!zone.value) { cfCard.hidden = true; return; }
-  cfCard.hidden = false; cfData = null; cfBody.innerHTML = '<div class="empty">در حال خواندن رکوردها از کلودفلر…</div>';
+  cfCard.hidden = false; cfData = null; cfBody.innerHTML = '<div class="empty">' + _("در حال خواندن رکوردها از کلودفلر…") + '</div>';
   document.getElementById("imp-acc").value = acc.value; document.getElementById("imp-zone").value = zone.value;
   try {
     const r = await fetch(`/api/records?account=${acc.value}&zone_id=${encodeURIComponent(zone.value.split("|")[0])}`), d = await r.json();
     if (d.error) throw new Error(d.error);
     cfData = d; renderRecords();
-  } catch (e) { cfBody.innerHTML = '<div class="empty" style="color:var(--st-talk)">خطا: ' + esc(e.message) + "</div>"; }
+  } catch (e) { cfBody.innerHTML = '<div class="empty" style="color:var(--st-talk)">' + _("خطا: {0}", esc(e.message)) + "</div>"; }
 }
 if (cfCard) {
   cfQ.oninput = renderRecords; cfCard.addEventListener("change", e => { if (e.target.name === "pick") updateBtn(); });
   cfCard.addEventListener("submit", e => {
     const picks = [...cfCard.querySelectorAll('input[name="pick"]:checked')].map(i => i.value.split("|"));
     const lines = picks.map(([id, t, n]) => { const r = cfData.records.find(x => x.id === id); const mine = t === "A" ? cfData.ipv4 : cfData.ipv6;
-      return `${n} (${t}): ${r.content} → ${mine || "بدون IP"}`; });
-    if (!confirm("این رکوردها به IP همین سرور تغییر می‌کنند:\n\n" + lines.join("\n") + "\n\nادامه؟")) { e.preventDefault(); impBtn.disabled = false; updateBtn(); }
+      return `${n} (${t}): ${r.content} → ${mine || _("بدون IP")}`; });
+    if (!confirm(_("این رکوردها به IP همین سرور تغییر می‌کنند:") + "\n\n" + lines.join("\n") + "\n\n" + _("ادامه؟"))) { e.preventDefault(); impBtn.disabled = false; updateBtn(); }
   });
 }
 if (acc) { acc.onchange = loadZones; zone.onchange = () => { preview(); loadRecords(); }; nameI.oninput = preview; loadZones().then(loadRecords); }
