@@ -43,7 +43,8 @@ def list_zones(token: str) -> list[dict]:
     with _client(token) as c:
         while True:
             body = _check(c.get("/zones", params={"per_page": 50, "page": page}))
-            zones += [{"id": z["id"], "name": z["name"], "status": z.get("status")} for z in body["result"]]
+            zones += [{"id": z["id"], "name": z["name"], "status": z.get("status"),
+                       "name_servers": z.get("name_servers") or []} for z in body["result"]]
             info = body.get("result_info") or {}
             if page >= (info.get("total_pages") or 1):
                 return zones
@@ -71,6 +72,11 @@ def find_record(token: str, zone_id: str, fqdn: str, rtype: str) -> dict | None:
         body = _check(c.get(f"/zones/{zone_id}/dns_records", params={"name": fqdn, "type": rtype}))
         res = body["result"]
         return res[0] if res else None
+
+
+def find_records(token: str, zone_id: str, fqdn: str, rtype: str) -> list[dict]:
+    with _client(token) as c:
+        return _check(c.get(f"/zones/{zone_id}/dns_records", params={"name": fqdn, "type": rtype, "per_page": 100}))["result"]
 
 
 def get_record(token: str, zone_id: str, record_id: str) -> dict | None:

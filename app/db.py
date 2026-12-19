@@ -38,6 +38,13 @@ CREATE TABLE IF NOT EXISTS records (
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY, at TEXT NOT NULL, kind TEXT NOT NULL, record TEXT, old_ip TEXT, new_ip TEXT, message TEXT);
 CREATE INDEX IF NOT EXISTS events_at ON events(at);
+CREATE TABLE IF NOT EXISTS certificates (
+  id INTEGER PRIMARY KEY,
+  account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+  domains TEXT NOT NULL, key_type TEXT NOT NULL DEFAULT 'rsa2048', env TEXT NOT NULL DEFAULT 'production',
+  auto_renew INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'pending', last_error TEXT, log TEXT,
+  cert_pem TEXT, key_enc TEXT, issuer TEXT, serial TEXT, not_before TEXT, not_after TEXT,
+  issued_at TEXT, last_attempt TEXT, created_at TEXT NOT NULL);
 """
 
 DEFAULTS = {
@@ -53,6 +60,9 @@ DEFAULTS = {
     "public_ipv6": "",
     "last_check": "",
     "last_check_error": "",
+    "acme_email": "",
+    "renew_days": "30",
+    "notify_cert": "1",
 }
 
 

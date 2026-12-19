@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}گواهی SSL · Mahan DDNS{% endblock %}
+{% block content %}
+<div class="crumbs"><span>مدیریت</span><span>›</span><span>گواهی SSL</span></div>
+<div class="page-head"><h1 class="page-title">گواهی SSL <span class="muted" style="font-size:.9rem;font-weight:400">Let's Encrypt</span></h1></div>
+
+{% if not accounts %}
+<div class="card"><div class="empty">اول یک <a href="/accounts" style="color:var(--accent)">توکن کلودفلر</a> اضافه کنید.</div></div>
+{% else %}
+<div class="card">
+  <div class="card-head"><h2 class="card-title">گواهی جدید</h2></div>
+  <form class="card-body stack" method="post" action="/certs">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="form-grid">
+      <div><label class="label" for="c-acc">توکن کلودفلر</label><select class="input" id="c-acc" name="account_id">{% for a in accounts %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</select></div>
+      <div><label class="label" for="c-key">نوع کلید</label><select class="input ltr" id="c-key" name="key_type">{% for k, v in key_types.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+      <div><label class="label" for="c-env">سرور Let's Encrypt</label><select class="input" id="c-env" name="env"><option value="production">اصلی (گواهی معتبر)</option><option value="staging">آزمایشی (staging، فقط برای امتحان)</option></select></div>
+      <div><label class="label" for="c-mail">ایمیل (اختیاری)</label><input class="input ltr" id="c-mail" name="acme_email" type="email" value="{{ s.acme_email }}" placeholder="admin@example.com"></div>
+    </div>
+    <div><label class="label" for="c-dom">دامنه‌ها (هر خط یکی؛ نام ستاره‌دار هم می‌شود)</label>
+      <textarea class="input ltr" id="c-dom" name="domains" rows="3" required spellcheck="false" placeholder="example.com&#10;*.example.com"></textarea></div>
+    <label class="check"><input type="checkbox" name="auto_renew" checked> تمدید خودکار</label>
+    <p class="hint">روش تأیید فقط رکورد DNS است: پنل رکورد TXT <span class="ltr">_acme-challenge</span> را در کلودفلر می‌سازد، Let's Encrypt آن را می‌خواند و بعد رکورد پاک می‌شود. پورتی لازم نیست باز باشد و دامنه لازم نیست به این سرور اشاره کند. برای ویندوز و IIS کلید RSA 2048 مطمئن‌تر است. سرور اصلی برای هر مجموعه دامنه هفته‌ای ۵ گواهی می‌دهد؛ برای امتحان «آزمایشی» را انتخاب کنید (مرورگر آن را قبول نمی‌کند).</p>
+    <div><button class="btn btn-primary" data-busy="در حال فرستادن…">گرفتن گواهی</button></div>
+  </form>
+</div>
+{% endif %}
+
+<div class="card cert-card" style="margin-top:1rem">
+  <div class="card-head"><h2 class="card-title">گواهی‌ها</h2></div>
+  {% if certs %}
+  <div class="cert-list">
+  {% for c in certs %}{% set st = CERT_STATUS.get(c.status, (c.status, 'off')) %}
+    <div class="cert" id="c{{ c.id }}" data-id="{{ c.id }}" data-status="{{ c.status }}">
+      <div class="cert-main">
+        <div class="cert-names">{% for d in c.domain_list %}<span class="ip">{{ d }}</span>{% endfor %}</div>
+        <div class="cert-meta">
+          <span class="chip" style="background:var(--st-{{ st[1] }}-soft);color:var(--st-{{ st[1] }})">{{ st[0] }}</span>
+          {% if c.env == 'staging' %}<span class="chip" style="background:var(--st-hold-soft);color:var(--st-hold)">آزمایشی</span>{% endif %}
+          {% if c.not_after %}
+            {% set warn = c.days is not none and c.days < 14 %}
+            <span class="{{ 'err-text' if warn else 'muted' }}">اعتبار تا <span class="num">{{ c.not_after|t }}</span> ({{ c.days }} روز مانده)</span>
+          {% endif %}
+          <span class="muted">{{ key_types.get(c.key_type, c.key_type) }}</span>
+          <span class="muted">توکن: {{ c.account_name or 'حذف شده' }}</span>
+          <span class="muted">تمدید خودکار: {{ 'روشن' if c.auto_renew else 'خاموش' }}</span>
+        </div>
+        {% if c.status == 'error' and c.last_error %}<div class="err-text" style="max-width:none">{{ c.last_error }}</div>{% endif %}
+        {% if c.cert_pem %}<div class="hint">فایل‌ها روی سرور: <span class="ip">{{ c.folder }}/</span> (fullchain.pem · privkey.pem · cert.pem · chain.pem){% if c.issuer %} · صادرکننده: <span class="ltr">{{ c.issuer }}</span>{% endif %}</div>{% endif %}
+        {% if c.log %}<details class="cert-log"{% if c.status == 'issuing' %} open{% endif %}><summary>گزارش آخرین تلاش</summary><pre class="ltr">{{ c.log }}</pre></details>{% endif %}
+      </div>
+      <div class="row-actions cert-actions">
+        {% if c.cert_pem %}
+        <details class="menu"><summary class="btn btn-sm btn-primary">دانلود</summary>
+          <div class="menu-pop">
+            <button type="button" class="menu-item" data-pfx="{{ c.id }}" data-name="{{ c.domain_list[0] }}">PFX برای ویندوز / IIS…</button>
+            <a class="menu-item" href="/certs/{{ c.id }}/file/zip">ZIP (همهٔ فایل‌های PEM)</a>
+            <a class="menu-item ltr" href="/certs/{{ c.id }}/file/fullchain">fullchain.pem</a>
+            <a class="menu-item ltr" href="/certs/{{ c.id }}/file/key">privkey.pem</a>
+            <a class="menu-item ltr" href="/certs/{{ c.id }}/file/cert">cert.pem</a>
+            <a class="menu-item ltr" href="/certs/{{ c.id }}/file/chain">chain.pem</a>
+          </div>
+        </details>
+        {% endif %}
+        {% if c.status != 'issuing' %}
+        <form method="post" action="/certs/{{ c.id }}/renew"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm" data-busy="…">{{ 'تمدید الان' if c.cert_pem else 'تلاش دوباره' }}</button></form>
+        <form method="post" action="/certs/{{ c.id }}/toggle"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm">{{ 'خاموش کردن تمدید' if c.auto_renew else 'روشن کردن تمدید' }}</button></form>
+        <form method="post" action="/certs/{{ c.id }}/delete" data-confirm="گواهی {{ c.domain_list|join(', ') }} از پنل و پوشهٔ certs حذف شود؟ سرورهایی که آن را نصب کرده‌اند تا تاریخ انقضا کار می‌کنند."><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm btn-danger">حذف</button></form>
+        {% endif %}
+      </div>
+    </div>
+  {% endfor %}
+  </div>
+  {% else %}<div class="empty">هنوز گواهی‌ای گرفته نشده</div>{% endif %}
+</div>
+
+<form class="card" method="post" action="/settings/certs" style="margin-top:1rem">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <div class="card-head"><h2 class="card-title">تمدید خودکار</h2></div>
+  <div class="card-body stack">
+    <div class="form-grid">
+      <div><label class="label" for="rd">تمدید چند روز پیش از انقضا</label><input class="input ltr" id="rd" name="renew_days" type="number" min="7" max="60" value="{{ s.renew_days }}"></div>
+    </div>
+    <label class="check"><input type="checkbox" name="notify_cert" {% if s.notify_cert == '1' %}checked{% endif %}> پیام تلگرام برای صدور، تمدید و خطای گواهی</label>
+    <p class="hint">بررسی هر ساعت انجام می‌شود؛ اگر تمدید نشد، ۶ ساعت بعد دوباره امتحان می‌شود. گواهی تمدیدشده در پوشهٔ certs جایگزین می‌شود، ولی در ویندوز باید PFX جدید را دوباره نصب کنید.</p>
+    <div><button class="btn">ذخیره</button></div>
+  </div>
+</form>
+
+<dialog class="dlg" id="pfx-dlg" aria-labelledby="pfx-t">
+  <form method="post" id="pfx-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="card-head"><h2 class="card-title" id="pfx-t">ساخت PFX</h2></div>
+    <div class="card-body stack">
+      <div class="hint ltr" id="pfx-name" style="text-align:right"></div>
+      <div class="flash flash-err" id="pfx-err" role="alert" hidden></div>
+      <div class="form-grid">
+        <div><label class="label" for="pfx-pw">رمز فایل</label><input class="input ltr" id="pfx-pw" name="password" type="password" autocomplete="new-password" minlength="4" required></div>
+        <div><label class="label" for="pfx-pw2">تکرار رمز</label><input class="input ltr" id="pfx-pw2" type="password" autocomplete="new-password" required></div>
+      </div>
+      <label class="check"><input type="checkbox" name="legacy" id="pfx-legacy"> سازگار با ویندوز سرور ۲۰۱۶ و قدیمی‌تر (رمزنگاری 3DES)</label>
+      <p class="hint">بدون این گزینه، فایل با AES-256 ساخته می‌شود که ویندوز سرور ۲۰۱۹ به بعد و ویندوز ۱۰/۱۱ باز می‌کنند. کلید خصوصی و زنجیرهٔ گواهی داخل فایل است. نصب در IIS: Server Certificates › Import، یا در PowerShell:</p>
+      <pre class="code ltr">Import-PfxCertificate -FilePath .\cert.pfx -CertStoreLocation Cert:\LocalMachine\My -Password (Read-Host -AsSecureString)</pre>
+    </div>
+    <div class="card-body" style="border-top:1px solid var(--line);display:flex;gap:.5rem">
+      <button class="btn btn-primary">دانلود PFX</button>
+      <button class="btn" type="button" id="pfx-cancel">بستن</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const $ = id => document.getElementById(id), dlg = $("pfx-dlg"), form = $("pfx-form");
+  document.querySelectorAll("[data-pfx]").forEach(b => b.onclick = () => {
+    b.closest("details").open = false;
+    form.action = `/certs/${b.dataset.pfx}/pfx`;
+    $("pfx-name").textContent = b.dataset.name;
+    $("pfx-pw").value = $("pfx-pw2").value = ""; $("pfx-err").hidden = true;
+    dlg.showModal(); $("pfx-pw").focus();
+  });
+  $("pfx-cancel").onclick = () => dlg.close();
+  form.addEventListener("submit", e => {
+    const err = $("pfx-pw").value.length < 4 ? "رمز حداقل ۴ حرف باشد" : $("pfx-pw").value !== $("pfx-pw2").value ? "دو رمز یکسان نیستند" : "";
+    if (err) { e.preventDefault(); $("pfx-err").textContent = err; $("pfx-err").hidden = false; return; }
+    setTimeout(() => dlg.close(), 300);  // the browser keeps the page and saves the file
+  });
+  document.addEventListener("click", e => document.querySelectorAll("details.menu[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
+  // follow running orders
+  const running = [...document.querySelectorAll('.cert[data-status="issuing"]')];
+  if (running.length) {
+    const tick = async () => {
+      for (const el of running) {
+        try {
+          const r = await fetch(`/api/certs/${el.dataset.id}`, {headers: {Accept: "application/json"}});
+          const j = await r.json();
+          if (j.status !== "issuing") { location.reload(); return; }
+          let pre = el.querySelector(".cert-log pre");
+          if (!pre) { el.querySelector(".cert-main").insertAdjacentHTML("beforeend", '<details class="cert-log" open><summary>گزارش</summary><pre class="ltr"></pre></details>'); pre = el.querySelector(".cert-log pre"); }
+          pre.textContent = j.log;
+        } catch (_) {}
+      }
+      setTimeout(tick, 2500);
+    };
+    setTimeout(tick, 1500);
+  }
+})();
+</script>
+{% endblock %}

@@ -15,6 +15,7 @@
   <symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.6 5.5 3.6 8.5s-1.100 5.900-3.600 8.500M12 3.500C9.500 6.100 8.400 9 8.400 12s1.100 5.900 3.600 8.500"/></symbol>
   <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h.01M4 12h.01M4 18h.01M8 6h12M8 12h12M8 18h12"/></symbol>
   <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="14" r="4"/><path d="M11 11l8-8M16 6l3 3M14 8l2 2"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="10.5" width="14" height="9.5" rx="1.8"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3M12 14.5v2"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></symbol>
   <symbol id="i-sync" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/></symbol>
@@ -32,6 +33,7 @@
       <div class="app-menu-title">مدیریت</div>
       <a href="/records" {% if active=='records' %}aria-current="page"{% endif %}><svg><use href="#i-globe"/></svg><span>رکوردهای DDNS</span></a>
       <a href="/dns" {% if active=='dns' %}aria-current="page"{% endif %}><svg><use href="#i-list"/></svg><span>مدیریت DNS</span></a>
+      <a href="/certs" {% if active=='certs' %}aria-current="page"{% endif %}><svg><use href="#i-lock"/></svg><span>گواهی SSL</span></a>
       <a href="/accounts" {% if active=='accounts' %}aria-current="page"{% endif %}><svg><use href="#i-key"/></svg><span>توکن‌های کلودفلر</span></a>
       <a href="/history" {% if active=='history' %}aria-current="page"{% endif %}><svg><use href="#i-clock"/></svg><span>تاریخچه</span></a>
       <a href="/settings" {% if active=='settings' %}aria-current="page"{% endif %}><svg><use href="#i-gear"/></svg><span>تنظیمات</span></a>

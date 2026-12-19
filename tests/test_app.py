@@ -180,3 +180,98 @@ def test_manual_dns():
     assert r.status_code == 502 and "already exists" in r.json()["error"]
     t = c.get("/history").text
     assert "ویرایش دستی" in t and "حذف دستی" in t and c.get("/dns").status_code == 200
+
+
+def _fake_chain(names):
+    """A leaf signed by a made-up intermediate, like a Let's Encrypt chain."""
+    from datetime import datetime, timedelta, timezone
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+    from app import acme_le
+    ca_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    ca_name = x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Test CA"), x509.NameAttribute(NameOID.COMMON_NAME, "R99")])
+    now = datetime.now(timezone.utc)
+    ca = (x509.CertificateBuilder().subject_name(ca_name).issuer_name(ca_name).public_key(ca_key.public_key())
+          .serial_number(1).not_valid_before(now).not_valid_after(now + timedelta(days=900))
+          .add_extension(x509.BasicConstraints(ca=True, path_length=None), True).sign(ca_key, hashes.SHA256()))
+    key_pem = acme_le.new_key("rsa2048")
+    key = serialization.load_pem_private_key(key_pem, None)
+    leaf = (x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, names[0])]))
+            .issuer_name(ca_name).public_key(key.public_key()).serial_number(4242)
+            .not_valid_before(now).not_valid_after(now + timedelta(days=10))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName(n) for n in names]), False).sign(ca_key, hashes.SHA256()))
+    pem = lambda c: c.public_bytes(serialization.Encoding.PEM).decode()
+    return pem(leaf) + pem(ca), key_pem.decode()
+
+
+def test_domains_and_zones():
+    from app import acme_le
+    import pytest
+    assert acme_le.clean_domains("Example.com\n*.example.com, example.com.") == ["example.com", "*.example.com"]
+    for bad in ("", "a..com", "*.*.a.com", "foo bar_x.com", "a.*.com"):
+        with pytest.raises(ValueError):
+            acme_le.clean_domains(bad)
+    zones = [{"id": "1", "name": "example.com"}, {"id": "2", "name": "sub.example.com"}]
+    assert acme_le.zone_for("*.example.com", zones)["id"] == "1"
+    assert acme_le.zone_for("x.sub.example.com", zones)["id"] == "2"
+    assert acme_le.zone_for("notexample.com", zones) is None
+
+
+def test_certs_page_and_pfx(monkeypatch):
+    from app import acme_le
+    from cryptography.hazmat.primitives.serialization import pkcs12
+    c = TestClient(app)
+    c.post("/login", data={"username": "admin", "password": "secret123", "csrf_token": csrf(c, "/login")})
+    started = []
+
+    def fake_start(cid, by):  # stands in for Let's Encrypt
+        started.append(cid)
+        with db.conn() as cx:
+            row = cx.execute("SELECT * FROM certificates WHERE id=?", (cid,)).fetchone()
+        full, key = _fake_chain(json.loads(row["domains"]))
+        info = acme_le.cert_info(full)
+        with db.conn() as cx:
+            cx.execute("UPDATE certificates SET status='ok', cert_pem=?, key_enc=?, not_after=?, issuer=?, log='ok' WHERE id=?",
+                       (full, db.encrypt(key), info["not_after"], info["issuer"], cid))
+            row = cx.execute("SELECT * FROM certificates WHERE id=?", (cid,)).fetchone()
+        acme_le.write_files(row)
+    monkeypatch.setattr(acme_le, "start", fake_start)
+
+    t = csrf(c, "/certs")
+    r = c.post("/certs", data={"account_id": "1", "domains": "bad domain!", "csrf_token": t}, follow_redirects=True)
+    assert "درست نیست" in r.text and not started
+    r = c.post("/certs", data={"account_id": "1", "domains": "example.com\n*.example.com", "key_type": "rsa2048",
+                               "env": "staging", "auto_renew": "1", "csrf_token": t}, follow_redirects=True)
+    assert started == [1] and "*.example.com" in r.text and "آزمایشی" in r.text and "R99" in r.text
+    assert c.post("/certs", data={"account_id": "1", "domains": "a.com", "key_type": "dsa", "csrf_token": t}).status_code == 400
+
+    # files on disk, key private
+    d = db.DATA_DIR / "certs" / "1-example.com"
+    assert (d / "privkey.pem").stat().st_mode & 0o077 == 0 and "BEGIN CERTIFICATE" in (d / "chain.pem").read_text()
+
+    assert c.get("/certs/1/file/fullchain").text.count("BEGIN CERTIFICATE") == 2
+    assert "PRIVATE KEY" in c.get("/certs/1/file/key").text
+    assert c.get("/certs/1/file/zip").content[:2] == b"PK"
+    assert c.get("/certs/1/file/nope").status_code == 404
+
+    # PFX: modern and legacy both open with the password and carry key + leaf + chain
+    assert c.post("/certs/1/pfx", data={"password": "pw1234", "csrf_token": "x"}).status_code == 400
+    for legacy in ("", "1"):
+        r = c.post("/certs/1/pfx", data={"password": "pw1234", "legacy": legacy, "csrf_token": t})
+        assert r.status_code == 200 and "example.com.pfx" in r.headers["content-disposition"]
+        p = pkcs12.load_pkcs12(r.content, b"pw1234")
+        assert p.key is not None and p.cert is not None and len(p.additional_certs) == 1
+    import pytest
+    with pytest.raises(ValueError):
+        pkcs12.load_pkcs12(r.content, b"wrong")
+
+    # 10 days left -> due for renewal; error tried just now -> wait
+    assert acme_le.due() == [1]
+    with db.conn() as cx:
+        cx.execute("UPDATE certificates SET status='error', last_attempt=? WHERE id=1", (db.now(),))
+    assert acme_le.due() == []
+
+    r = c.post("/certs/1/delete", data={"csrf_token": t}, follow_redirects=True)
+    assert "حذف شد" in r.text and not d.exists()

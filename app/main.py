@@ -5,6 +5,7 @@ import ipaddress
 import json
 import logging
 import os
+import re
 import secrets
 import threading
 from contextlib import asynccontextmanager
@@ -13,15 +14,15 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from fastapi import Body, FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import cloudflare as cf
-from . import db, sync
+from . import acme_le, db, sync
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 BASE = Path(__file__).parent
 TZ = ZoneInfo(os.environ.get("TZ", "Asia/Dubai"))
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -34,9 +35,11 @@ _stop = threading.Event()
 async def lifespan(app: FastAPI):
     if os.environ.get("DDNS_NO_LOOP") != "1":
         threading.Thread(target=sync.loop, args=(_stop,), daemon=True, name="ddns-loop").start()
+        threading.Thread(target=acme_le.renew_loop, args=(_stop,), daemon=True, name="cert-renew").start()
     yield
     _stop.set()
     sync.wake()
+    acme_le._wake.set()
 
 
 app = FastAPI(title="Mahan DDNS", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -274,7 +277,8 @@ def delete_account(request: Request, acc_id: int, csrf_token: str = Form("")):
     check_csrf(request, csrf_token)
     with db.conn() as c:
         c.execute("DELETE FROM accounts WHERE id=?", (acc_id,))
-    flash(request, "توکن و رکوردهای وابسته از پنل حذف شدند (در کلودفلر چیزی پاک نشد)")
+    flash(request, "توکن و رکوردهای DDNS وابسته از پنل حذف شدند (در کلودفلر چیزی پاک نشد). "
+                   "گواهی‌های SSL آن می‌مانند ولی تا توکن دیگری نگیرند تمدید نمی‌شوند")
     return back("/accounts")
 
 
@@ -470,6 +474,161 @@ def dns_delete(request: Request, record_id: str, body: dict = Body(...)):
     return {"ok": True}
 
 
+# ---- SSL certificates (Let's Encrypt, DNS-01) ------------------------------
+
+CERT_STATUS = {"ok": ("معتبر", "idle"), "issuing": ("در حال گرفتن…", "ring"), "error": ("خطا", "talk"),
+               "pending": ("در انتظار", "ring")}
+
+
+def queue_cert(cid: int, by: str) -> None:
+    """Marks the order as running at once, so the page follows it even while another order holds the lock."""
+    with db.conn() as c:
+        c.execute("UPDATE certificates SET status='issuing', log='در صف' WHERE id=?", (cid,))
+    acme_le.start(cid, by)
+
+
+def cert_row(cid: int):
+    with db.conn() as c:
+        row = c.execute("SELECT * FROM certificates WHERE id=?", (cid,)).fetchone()
+    if not row:
+        raise HTTPException(404)
+    return row
+
+
+@app.get("/certs", response_class=HTMLResponse)
+def certs_page(request: Request):
+    user(request)
+    with db.conn() as c:
+        accs = c.execute("SELECT id, name FROM accounts ORDER BY id").fetchall()
+        rows = c.execute("""SELECT c.*, a.name AS account_name FROM certificates c
+                            LEFT JOIN accounts a ON a.id=c.account_id ORDER BY c.id DESC""").fetchall()
+    items = [dict(r, domain_list=json.loads(r["domains"]), days=acme_le.days_left(r),
+                  folder=str(acme_le.cert_dir(r)).replace(str(db.DATA_DIR), "data", 1)) for r in rows]
+    return page(request, "certs.html", active="certs", accounts=accs, certs=items, s=db.get_settings(),
+                key_types=acme_le.KEY_TYPES, CERT_STATUS=CERT_STATUS,
+                busy=any(r["status"] == "issuing" for r in rows))
+
+
+@app.get("/api/certs/{cid}")
+def cert_status(request: Request, cid: int):
+    user(request)
+    r = cert_row(cid)
+    return {"status": r["status"], "log": r["log"] or "", "error": r["last_error"] or ""}
+
+
+@app.post("/certs")
+def add_cert(request: Request, account_id: int = Form(...), domains: str = Form(...), key_type: str = Form("rsa2048"),
+             env: str = Form("production"), auto_renew: str = Form(""), acme_email: str = Form(""),
+             csrf_token: str = Form("")):
+    u = user(request)
+    check_csrf(request, csrf_token)
+    try:
+        names = acme_le.clean_domains(domains)
+    except ValueError as e:
+        flash(request, str(e), "err")
+        return back("/certs")
+    if key_type not in acme_le.KEY_TYPES or env not in acme_le.DIRECTORIES:
+        raise HTTPException(400)
+    email = acme_email.strip()
+    if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        flash(request, "ایمیل درست نیست", "err")
+        return back("/certs")
+    account_token(account_id)  # 404 when the token is gone
+    db.set_settings({"acme_email": email})
+    with db.conn() as c:
+        cur = c.execute("""INSERT INTO certificates(account_id, domains, key_type, env, auto_renew, created_at)
+                           VALUES (?,?,?,?,?,?)""", (account_id, json.dumps(names), key_type, env,
+                                                     1 if auto_renew else 0, db.now()))
+        cid = cur.lastrowid
+    queue_cert(cid, u)
+    flash(request, "درخواست فرستاده شد؛ معمولاً یکی دو دقیقه طول می‌کشد")
+    return back(f"/certs#c{cid}")
+
+
+@app.post("/certs/{cid}/renew")
+def renew_cert(request: Request, cid: int, csrf_token: str = Form("")):
+    u = user(request)
+    check_csrf(request, csrf_token)
+    if cert_row(cid)["status"] != "issuing":
+        queue_cert(cid, u)
+    flash(request, "گرفتن دوبارهٔ گواهی شروع شد")
+    return back(f"/certs#c{cid}")
+
+
+@app.post("/certs/{cid}/toggle")
+def toggle_cert(request: Request, cid: int, csrf_token: str = Form("")):
+    user(request)
+    check_csrf(request, csrf_token)
+    cert_row(cid)
+    with db.conn() as c:
+        c.execute("UPDATE certificates SET auto_renew=1-auto_renew WHERE id=?", (cid,))
+    return back(f"/certs#c{cid}")
+
+
+@app.post("/certs/{cid}/delete")
+def delete_cert(request: Request, cid: int, csrf_token: str = Form("")):
+    u = user(request)
+    check_csrf(request, csrf_token)
+    r = cert_row(cid)
+    if r["status"] == "issuing":
+        flash(request, "این گواهی در حال گرفتن است؛ کمی بعد حذف کنید", "err")
+        return back("/certs")
+    acme_le.remove_files(r)
+    with db.conn() as c:
+        c.execute("DELETE FROM certificates WHERE id=?", (cid,))
+    db.add_event("cert_delete", ", ".join(json.loads(r["domains"])), r["not_after"] and r["not_after"][:10], None,
+                 f"توسط {u} (گواهی باطل نشد، فقط از پنل و پوشهٔ certs پاک شد)")
+    flash(request, "گواهی از پنل حذف شد")
+    return back("/certs")
+
+
+def _download(r, data: bytes | str, ext: str, mime: str) -> Response:
+    name = acme_le.folder_name(json.loads(r["domains"]))
+    return Response(data, media_type=mime, headers={
+        "Content-Disposition": f'attachment; filename="{name}{ext}"', "Cache-Control": "no-store"})
+
+
+CERT_FILES = {"fullchain": ("-fullchain.pem",), "cert": ("-cert.pem",), "chain": ("-chain.pem",),
+              "key": ("-privkey.pem",), "zip": (".zip",)}
+
+
+@app.get("/certs/{cid}/file/{kind}")
+def cert_file(request: Request, cid: int, kind: str):
+    user(request)
+    r = cert_row(cid)
+    if kind not in CERT_FILES or not r["cert_pem"]:
+        raise HTTPException(404)
+    if kind == "zip":
+        return _download(r, acme_le.zip_bundle(r), ".zip", "application/zip")
+    leaf, chain = acme_le.split_chain(r["cert_pem"])
+    text = {"fullchain": r["cert_pem"], "cert": leaf, "chain": chain, "key": db.decrypt(r["key_enc"] or "")}[kind]
+    return _download(r, text, CERT_FILES[kind][0], "application/x-pem-file")
+
+
+@app.post("/certs/{cid}/pfx")
+def cert_pfx(request: Request, cid: int, password: str = Form(...), legacy: str = Form(""),
+             csrf_token: str = Form("")):
+    user(request)
+    check_csrf(request, csrf_token)
+    r = cert_row(cid)
+    if not r["cert_pem"]:
+        raise HTTPException(404)
+    if len(password) < 4:
+        raise HTTPException(400, "رمز PFX حداقل ۴ حرف")
+    return _download(r, acme_le.pfx(r, password, bool(legacy)), ".pfx", "application/x-pkcs12")
+
+
+@app.post("/settings/certs")
+def save_cert_settings(request: Request, renew_days: int = Form(30), notify_cert: str = Form(""),
+                       csrf_token: str = Form("")):
+    user(request)
+    check_csrf(request, csrf_token)
+    db.set_settings({"renew_days": max(7, min(renew_days, 60)), "notify_cert": "1" if notify_cert else "0"})
+    acme_le._wake.set()
+    flash(request, "تنظیمات تمدید ذخیره شد")
+    return back("/certs")
+
+
 # ---- records -------------------------------------------------------------
 
 @app.get("/records", response_class=HTMLResponse)
@@ -580,7 +739,8 @@ def delete_record(request: Request, rid: int, csrf_token: str = Form("")):
 
 KINDS = {"ip_change": ("تغییر IP سرور", "hold"), "updated": ("رکورد به‌روز شد", "idle"),
          "created": ("رکورد ساخته شد", "idle"), "dns_create": ("افزودن دستی", "hold"),
-         "dns_update": ("ویرایش دستی", "hold"), "dns_delete": ("حذف دستی", "ring"), "error": ("خطا", "talk"), "login": ("سیستم", "off")}
+         "dns_update": ("ویرایش دستی", "hold"), "dns_delete": ("حذف دستی", "ring"), "cert_issued": ("گواهی SSL", "idle"), "cert_error": ("خطای گواهی", "talk"),
+         "cert_delete": ("حذف گواهی", "ring"), "error": ("خطا", "talk"), "login": ("سیستم", "off")}
 
 
 @app.get("/history", response_class=HTMLResponse)
