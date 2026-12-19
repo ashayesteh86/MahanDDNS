@@ -275,3 +275,12 @@ def test_certs_page_and_pfx(monkeypatch):
 
     r = c.post("/certs/1/delete", data={"csrf_token": t}, follow_redirects=True)
     assert "حذف شد" in r.text and not d.exists()
+
+
+def test_favicon():
+    c = TestClient(app)
+    r = c.get("/favicon.ico")
+    assert r.status_code == 200 and r.content[:4] == b"\0\0\1\0"
+    page = c.get("/login").text
+    for path in ("/favicon.ico", "/static/favicon.svg", "/static/apple-touch-icon.png"):
+        assert f'href="{path}"' in page and c.get(path).status_code == 200

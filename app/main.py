@@ -14,7 +14,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from fastapi import Body, FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
@@ -22,7 +22,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from . import cloudflare as cf
 from . import acme_le, db, i18n, sync
 
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 BASE = Path(__file__).parent
 TZ = ZoneInfo(os.environ.get("TZ", "Asia/Dubai"))
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -1076,6 +1076,11 @@ def delete_user(request: Request, uid: int, csrf_token: str = Form("")):
     db.add_event("user", row["username"], None, None, f"کاربر حذف شد · توسط {me}")
     flash(request, f"کاربر {row['username']} حذف شد")
     return back("/users")
+
+
+@app.get("/favicon.ico")
+async def favicon():
+    return FileResponse(BASE / "static" / "favicon.ico", media_type="image/x-icon")
 
 
 @app.get("/healthz")

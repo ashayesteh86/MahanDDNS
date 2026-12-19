@@ -7,7 +7,7 @@ from app import acme_le, db, main, sync
 from app.main import app
 
 V, O, A = "viewer", "operator", "admin"
-OPEN = {("GET", "/login"), ("POST", "/login"), ("POST", "/logout"), ("GET", "/healthz"), ("GET", "/lang/{code}")}
+OPEN = {("GET", "/login"), ("POST", "/login"), ("POST", "/logout"), ("GET", "/healthz"), ("GET", "/favicon.ico"), ("GET", "/lang/{code}")}
 NEEDS = {
     ("GET", "/"): V, ("POST", "/sync"): O,
     ("GET", "/accounts"): A, ("POST", "/accounts"): A, ("POST", "/accounts/{acc_id}/test"): A, ("POST", "/accounts/{acc_id}/delete"): A,
