@@ -1,63 +1,66 @@
 # Mahan DDNS
 
-پنل و سرویس فارسی که IP عمومی سرور (IPv4 و IPv6) را هر چند دقیقه بررسی می‌کند و رکوردهای A و AAAA را از طریق API کلودفلر به‌روز نگه می‌دارد. همهٔ رکوردهای DNS را هم مدیریت می‌کند و گواهی SSL رایگان Let's Encrypt را فقط با رکورد DNS می‌گیرد (با خروجی PFX برای ویندوز).
+**English** · [فارسی](README.fa.md)
 
-![داشبورد](docs/screenshots/dashboard.png)
+A self-hosted web panel and service that checks the server's public IP (IPv4 and IPv6) every few minutes and keeps your A and AAAA records up to date through the Cloudflare API. It also manages every other DNS record in your zones, and gets free Let's Encrypt SSL certificates using DNS records only, with PFX export for Windows.
 
-| گواهی SSL (Let's Encrypt) | ساخت PFX برای ویندوز |
+The panel interface is in Persian (right-to-left).
+
+![Dashboard](docs/screenshots/dashboard.png)
+
+| SSL certificates (Let's Encrypt) | PFX export for Windows |
 |---|---|
-| ![گواهی SSL](docs/screenshots/certs.png) | ![PFX](docs/screenshots/pfx.png) |
+| ![SSL certificates](docs/screenshots/certs.png) | ![PFX export](docs/screenshots/pfx.png) |
 
-![مدیریت DNS](docs/screenshots/dns.png)
+![DNS management](docs/screenshots/dns.png)
 
-<sub>عکس‌ها با داده‌های نمایشی (example.com) گرفته شده‌اند.</sub>
+<sub>Screenshots use demo data (example.com).</sub>
 
-## امکانات
+## Features
 
-- چند توکن API کلودفلر (رمزنگاری‌شده ذخیره می‌شوند) و انتخاب زون از فهرست
-- رکورد A و AAAA جدا؛ اگر رکورد نبود ساخته می‌شود؛ پروکسی (ابر نارنجی) و TTL برای هر رکورد
-- تشخیص IP از چند منبع (Cloudflare trace، ipify، icanhazip، ifconfig.co) با رأی‌گیری؛ فقط IP عمومی پذیرفته می‌شود
-- کلودفلر فقط وقتی IP عوض شود صدا زده می‌شود، و هر ساعت یک بار رکوردها بازبینی می‌شوند (اگر کسی دستی عوضشان کرد)
-- صفحه «مدیریت DNS»: نمایش همه نوع رکوردهای دامنه و افزودن، ویرایش و حذف دستی آن‌ها؛ رکوردهای زیر DDNS از تغییر IP و حذف دستی محافظت می‌شوند
-- صفحه «گواهی SSL»: گواهی Let's Encrypt فقط با تأیید DNS (DNS-01): رکورد TXT `_acme-challenge` در کلودفلر ساخته و بعد پاک می‌شود؛ نام ستاره‌دار (wildcard)، کلید RSA یا ECDSA، سرور اصلی یا آزمایشی (staging)، تمدید خودکار (پیش‌فرض ۳۰ روز مانده به انقضا) با هشدار تلگرام
-- دانلود گواهی: PFX با رمز برای ویندوز / IIS (AES-256، یا 3DES برای ویندوز سرور ۲۰۱۶ و قدیمی‌تر)، ZIP، `fullchain.pem`، `privkey.pem`، `cert.pem`، `chain.pem`؛ فایل‌های PEM روی سرور هم در `data/certs/<id>-<domain>/` نوشته می‌شوند تا سرویس‌های دیگر آن را mount کنند
-- تاریخچه تغییر IP، به‌روزرسانی‌ها، گواهی‌ها و خطاها
-- هشدار تلگرام برای تغییر IP و خطا (فقط وقتی رکوردی تازه خراب شود)
-- ورود با رمز، محافظت CSRF، محدودیت تلاش ورود؛ پوسته Mahan / Mahan-Orbit
+- **Cloudflare accounts:** several API tokens, stored encrypted; zones are picked from a list
+- **Dynamic DNS:** separate A and AAAA records, created if missing, with proxy (orange cloud) and TTL set per record
+- **Public IP detection:** several sources (Cloudflare trace, ipify, icanhazip, ifconfig.co) with voting; only public addresses are accepted
+- **Few API calls:** Cloudflare is called only when the IP changes, plus an hourly check that corrects records someone changed by hand
+- **DNS management:** shows every record type in a zone and lets you add, edit and delete records; for records under DDNS, changing the IP and deleting are blocked
+- **SSL certificates:** Let's Encrypt with DNS validation only (DNS-01). The `_acme-challenge` TXT record is created on Cloudflare and removed afterwards, so no port has to be open. Supports wildcard names, RSA or ECDSA keys, the production or staging server, and automatic renewal (by default 30 days before expiry)
+- **Certificate downloads:** password-protected PFX for Windows / IIS (AES-256, or 3DES for Windows Server 2016 and older), ZIP, `fullchain.pem`, `privkey.pem`, `cert.pem` and `chain.pem`. The PEM files are also written to `data/certs/<id>-<domain>/` on the server, so other services can mount them
+- **History:** IP changes, record updates, certificates and errors
+- **Telegram alerts:** IP changes, certificates, and errors (only when a record newly fails)
+- **Security:** password login, CSRF protection and login rate limiting
 
-## توکن کلودفلر
+## Cloudflare token
 
-My Profile › API Tokens › Create Token › قالب **Edit zone DNS**:
-`Zone · DNS · Edit` و `Zone · Zone · Read`، با Zone Resources محدود به دامنه‌های لازم.
+My Profile › API Tokens › Create Token › **Edit zone DNS** template, with the permissions `Zone · DNS · Edit` and `Zone · Zone · Read`. Limit Zone Resources to the domains you need.
 
-## اجرا
+## Running
 
 ```bash
 mkdir -p data && sudo chown 10001 data
 docker compose up -d --build
-docker logs mahan-ddns   # کد راه‌اندازی اولین ورود
+docker logs mahan-ddns   # setup code for the first login
 ```
 
-پنل روی پورت `8140` (متغیر `PORT`). کانتینر با `network_mode: host` اجرا می‌شود تا IPv4 و IPv6 واقعی سرور را ببیند.
+The panel listens on port `8140` (set `PORT` to change it). The container uses `network_mode: host` so that it sees the server's real IPv4 and IPv6.
 
-در اولین ورود، کد راه‌اندازی (از لاگ کانتینر یا `data/setup-code.txt`) و نام و رمز مدیر را وارد کنید.
+On the first login, enter the setup code (from the container log or `data/setup-code.txt`) and choose the admin username and password.
 
-| متغیر | پیش‌فرض | کار |
+| Variable | Default | Purpose |
 |---|---|---|
-| `PORT` / `HOST` | `8140` / `0.0.0.0` | آدرس پنل |
-| `TZ` | `Asia/Dubai` | منطقه زمانی نمایش |
-| `COOKIE_SECURE` | — | `1` وقتی پنل پشت HTTPS است |
-| `DDNS_ENC_KEY` | فایل `data/secret.key` | کلید Fernet رمزنگاری توکن‌ها |
+| `PORT` / `HOST` | `8140` / `0.0.0.0` | Panel address |
+| `TZ` | `Asia/Dubai` | Time zone used for display |
+| `COOKIE_SECURE` | — | Set to `1` when the panel is behind HTTPS |
+| `DDNS_ENC_KEY` | the file `data/secret.key` | Fernet key that encrypts the tokens and certificate private keys in the database |
 
-پشتیبان: کل پوشه `data/` (پایگاه داده SQLite و کلیدها) را با هم نگه دارید؛ بدون `secret.key` توکن‌ها قابل خواندن نیستند.
+**Backup:** keep the whole `data/` folder together (the SQLite database and the keys). Without `secret.key` the stored tokens cannot be read. The folder also holds private keys, so store backups safely.
 
-## توسعه
+## Development
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest -q
 ```
 
-## مجوز
+## License
 
-[MIT](LICENSE). فونت Vazirmatn مجوز جدای خودش را دارد: [SIL OFL](app/static/mahan-theme/fonts/OFL.txt).
+[MIT](LICENSE). The bundled Vazirmatn font has its own license: [SIL OFL](app/static/mahan-theme/fonts/OFL.txt).
