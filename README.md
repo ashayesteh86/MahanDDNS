@@ -57,3 +57,7 @@ docker logs mahan-ddns   # کد راه‌اندازی اولین ورود
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest -q
 ```
+
+## مجوز
+
+[MIT](LICENSE). فونت Vazirmatn مجوز جدای خودش را دارد: [SIL OFL](app/static/mahan-theme/fonts/OFL.txt).
